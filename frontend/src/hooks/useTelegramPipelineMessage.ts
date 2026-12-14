@@ -44,7 +44,7 @@ export const useTelegramPipelineMessage = (pipelineData: PipelineData | null): s
       lines.push(`𝐒𝐓𝐑𝐎𝐍𝐆 → ${totalUV.toFixed(2)} 𝐔𝐕𝐬`)
       lines.push('_____________________________________________________')
       pipelineData.strong.forEach((detail, idx) => {
-        lines.push(`${idx + 1}. ${detail.ir_name}→${detail.prospect_name}→${detail.expected_uvs}UVs`)
+        lines.push(`${idx + 1}. ${detail.ir_name} → ${detail.prospect_name} → ${detail.expected_uvs}UVs`)
         if (detail.remarks) {
           lines.push(`   📌 ${detail.remarks}`)
         }
