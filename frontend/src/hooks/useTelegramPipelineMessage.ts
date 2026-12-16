@@ -26,9 +26,9 @@ export const useTelegramPipelineMessage = (pipelineData: PipelineData | null): s
 
     if (pipelineData.sureshot.length > 0) {
       const totalUV = pipelineData.sureshot.reduce((sum, d) => sum + d.expected_uvs, 0)
-      lines.push('_____________________________________________________')
+      lines.push('_____________________________')
       lines.push(`𝐒𝐔𝐑𝐄𝐒𝐇𝐎𝐓 → ${totalUV.toFixed(2)} 𝐔𝐕𝐬`)
-      lines.push('_____________________________________________________')
+      lines.push('_____________________________')
       pipelineData.sureshot.forEach((detail, idx) => {
         lines.push(`${idx + 1}. ${detail.ir_name} → ${detail.prospect_name} → ${detail.expected_uvs}UVs`)
         if (detail.remarks) {
@@ -40,9 +40,9 @@ export const useTelegramPipelineMessage = (pipelineData: PipelineData | null): s
 
     if (pipelineData.strong.length > 0) {
       const totalUV = pipelineData.strong.reduce((sum, d) => sum + d.expected_uvs, 0)
-      lines.push('_____________________________________________________')
+      lines.push('_____________________________')
       lines.push(`𝐒𝐓𝐑𝐎𝐍𝐆 → ${totalUV.toFixed(2)} 𝐔𝐕𝐬`)
-      lines.push('_____________________________________________________')
+      lines.push('_____________________________')
       pipelineData.strong.forEach((detail, idx) => {
         lines.push(`${idx + 1}. ${detail.ir_name} → ${detail.prospect_name} → ${detail.expected_uvs}UVs`)
         if (detail.remarks) {
@@ -54,9 +54,9 @@ export const useTelegramPipelineMessage = (pipelineData: PipelineData | null): s
 
     if (pipelineData.tentative.length > 0) {
       const totalUV = pipelineData.tentative.reduce((sum, d) => sum + d.expected_uvs, 0)
-      lines.push('_____________________________________________________')
+      lines.push('_____________________________')
       lines.push(`𝐓𝐄𝐍𝐓𝐀𝐓𝐈𝐕𝐄 → ${totalUV.toFixed(2)} 𝐔𝐕𝐬`)
-      lines.push('_____________________________________________________')
+      lines.push('_____________________________')
       pipelineData.tentative.forEach((detail, idx) => {
         lines.push(`${idx + 1}. ${detail.ir_name} → ${detail.prospect_name} → ${detail.expected_uvs}UVs`)
         if (detail.remarks) {
@@ -72,7 +72,7 @@ export const useTelegramPipelineMessage = (pipelineData: PipelineData | null): s
       ...pipelineData.tentative
     ].reduce((sum, d) => sum + d.expected_uvs, 0)
 
-    lines.push('_____________________________________________________')
+    lines.push('_____________________________')
     lines.push(`𝐓𝐎𝐓𝐀𝐋 𝐏𝐈𝐏𝐄𝐋𝐈𝐍𝐄 → ${totalPipeline.toFixed(2)} 𝐔𝐕𝐬`)
 
     return lines.join('\n').trim()
