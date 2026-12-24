@@ -131,7 +131,7 @@ func (r *InfoRepository) List(ctx context.Context, query *models.ListInfosQuery)
 		} else {
 			whereClause = "WHERE"
 		}
-		whereClause += fmt.Sprintf(" (prospect_name ILIKE $%d OR phone ILIKE $%d)", argNum, argNum)
+		whereClause += fmt.Sprintf(" (i.prospect_name ILIKE $%d OR i.phone ILIKE $%d)", argNum, argNum)
 		args = append(args, searchVal)
 		argNum++
 	}
@@ -142,7 +142,7 @@ func (r *InfoRepository) List(ctx context.Context, query *models.ListInfosQuery)
 		} else {
 			whereClause = "WHERE"
 		}
-		whereClause += fmt.Sprintf(" ir_id = $%d", argNum)
+		whereClause += fmt.Sprintf(" i.ir_id = $%d", argNum)
 		args = append(args, query.IRID)
 		argNum++
 	}
@@ -153,7 +153,7 @@ func (r *InfoRepository) List(ctx context.Context, query *models.ListInfosQuery)
 		} else {
 			whereClause = "WHERE"
 		}
-		whereClause += fmt.Sprintf(" status = $%d", argNum)
+		whereClause += fmt.Sprintf(" i.status = $%d", argNum)
 		args = append(args, query.Status)
 		argNum++
 	}
@@ -164,7 +164,7 @@ func (r *InfoRepository) List(ctx context.Context, query *models.ListInfosQuery)
 		} else {
 			whereClause = "WHERE"
 		}
-		whereClause += fmt.Sprintf(" response = $%d", argNum)
+		whereClause += fmt.Sprintf(" i.response = $%d", argNum)
 		args = append(args, query.Response)
 		argNum++
 	}
@@ -175,7 +175,7 @@ func (r *InfoRepository) List(ctx context.Context, query *models.ListInfosQuery)
 		} else {
 			whereClause = "WHERE"
 		}
-		whereClause += fmt.Sprintf(" created_at >= $%d::date", argNum)
+		whereClause += fmt.Sprintf(" i.created_at >= $%d::date", argNum)
 		args = append(args, query.StartDate)
 		argNum++
 	}
@@ -186,7 +186,7 @@ func (r *InfoRepository) List(ctx context.Context, query *models.ListInfosQuery)
 		} else {
 			whereClause = "WHERE"
 		}
-		whereClause += fmt.Sprintf(" created_at < ($%d::date + interval '1 day')", argNum)
+		whereClause += fmt.Sprintf(" i.created_at < ($%d::date + interval '1 day')", argNum)
 		args = append(args, query.EndDate)
 		argNum++
 	}
@@ -195,7 +195,7 @@ func (r *InfoRepository) List(ctx context.Context, query *models.ListInfosQuery)
 		whereClause = "WHERE 1=1"
 	}
 
-	countQuery := "SELECT COUNT(*) FROM infos " + whereClause
+	countQuery := "SELECT COUNT(*) FROM infos i " + whereClause
 	var total int64
 	err := r.db.QueryRow(ctx, countQuery, args...).Scan(&total)
 	if err != nil {
@@ -203,7 +203,10 @@ func (r *InfoRepository) List(ctx context.Context, query *models.ListInfosQuery)
 	}
 
 	offset := (query.Page - 1) * query.Limit
-	sqlQuery := fmt.Sprintf("SELECT id, ir_id, prospect_name, phone, response, status, remarks, created_by, created_at, updated_at FROM infos %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereClause, argNum, argNum+1)
+	sqlQuery := fmt.Sprintf(`SELECT i.id, i.ir_id, i.prospect_name, i.phone, i.response, i.status, i.remarks, i.created_by, i.created_at, i.updated_at, u.name AS owner_name
+		FROM infos i
+		LEFT JOIN users u ON u.ir_id = i.ir_id
+		%s ORDER BY i.created_at DESC LIMIT $%d OFFSET $%d`, whereClause, argNum, argNum+1)
 	listArgs := append(args, query.Limit, offset)
 
 	rows, err := r.db.Query(ctx, sqlQuery, listArgs...)
@@ -226,6 +229,7 @@ func (r *InfoRepository) List(ctx context.Context, query *models.ListInfosQuery)
 			&info.CreatedBy,
 			&info.CreatedAt,
 			&info.UpdatedAt,
+			&info.OwnerName,
 		)
 		if err != nil {
 			return nil, 0, err

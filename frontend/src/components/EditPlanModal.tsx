@@ -19,7 +19,6 @@ export const EditPlanModal = ({ plan, invite: _invite, info: _info, onClose, onS
     ul2: plan.ul2,
     quoted_amount: plan.quoted_amount || '',
     expected_uvs: plan.expected_uvs?.toString() || '',
-    status: plan.status,
     remarks: plan.remarks || '',
     pipeline_status: plan.pipeline_status || 'tentative',
   })
@@ -31,7 +30,6 @@ export const EditPlanModal = ({ plan, invite: _invite, info: _info, onClose, onS
       ul2: form.ul2,
       quoted_amount: form.quoted_amount || undefined,
       expected_uvs: form.expected_uvs ? parseFloat(form.expected_uvs) : undefined,
-      status: form.status,
       remarks: form.remarks || undefined,
       pipeline_status: form.pipeline_status,
     }
@@ -83,15 +81,6 @@ export const EditPlanModal = ({ plan, invite: _invite, info: _info, onClose, onS
                 step="0.01"
                 value={form.expected_uvs}
                 onChange={(e) => setForm({ ...form, expected_uvs: e.target.value })}
-                className="input"
-              />
-            </div>
-            <div>
-              <label className="label">Status</label>
-              <input
-                type="text"
-                value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value })}
                 className="input"
               />
             </div>

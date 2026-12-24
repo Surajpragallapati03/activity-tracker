@@ -5,6 +5,7 @@ import { DashboardLayout } from '../layouts/DashboardLayout'
 import api from '../services/api'
 import { getErrorMessage } from '../services/errors'
 import type { User, Info } from '../types/auth'
+import { INFO_STATUS_LABELS, INFO_STATUS_OPTIONS, defaultInfoStatusForResponse } from '../types/auth'
 import { Plus, Edit2, Trash2, Search, ChevronLeft, ChevronRight, Loader2, AlertCircle, Eye, ChevronDown } from 'lucide-react'
 import { DateFilter } from '../components/DateFilter'
 import { getDateRangeForPreset, type DatePreset } from '../utils/dates'
@@ -380,8 +381,11 @@ export const Infos = () => {
                         <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{info.prospect_name}</td>
                         <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{info.phone || 'NA'}</td>
                         <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{info.response || 'NA'}</td>
-                        <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{info.status || 'NA'}</td>
-                        <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{info.ir_id}</td>
+                        <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{(info.status && INFO_STATUS_LABELS[info.status]) || info.status || 'NA'}</td>
+                        <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
+                          <span className="block font-medium text-slate-900 dark:text-white">{info.ir_id}</span>
+                          {info.owner_name && <span className="block text-xs text-slate-500 dark:text-slate-400">{info.owner_name}</span>}
+                        </td>
                         <td className="px-6 py-4 text-right">
                           <div className="flex justify-end gap-2">
                             <button
@@ -524,7 +528,7 @@ const ViewInfoModal = ({ info, onClose }: ViewInfoModalProps) => {
           </div>
           <div>
             <label className="label">Status</label>
-            <p className="text-slate-700 dark:text-slate-300">{info.status || 'NA'}</p>
+            <p className="text-slate-700 dark:text-slate-300">{(info.status && INFO_STATUS_LABELS[info.status]) || info.status || 'NA'}</p>
           </div>
           <div>
             <label className="label">Remarks</label>
@@ -532,7 +536,7 @@ const ViewInfoModal = ({ info, onClose }: ViewInfoModalProps) => {
           </div>
           <div>
             <label className="label">IR ID</label>
-            <p className="text-slate-700 dark:text-slate-300">{info.ir_id}</p>
+            <p className="text-slate-700 dark:text-slate-300">{info.ir_id}{info.owner_name ? ` — ${info.owner_name}` : ''}</p>
           </div>
           {info.created_at && (
             <div>
@@ -623,7 +627,10 @@ const CreateInfoModal = ({ onClose, onSubmit, isLoading, error, users, currentUs
               <label className="label">Response</label>
               <select
                 value={form.response}
-                onChange={(e) => setForm({ ...form, response: e.target.value })}
+                onChange={(e) => {
+                  const response = e.target.value
+                  setForm({ ...form, response, status: defaultInfoStatusForResponse(response) })
+                }}
                 className="input"
               >
                 <option value="">Select response</option>
@@ -636,13 +643,18 @@ const CreateInfoModal = ({ onClose, onSubmit, isLoading, error, users, currentUs
             </div>
             <div>
               <label className="label">Status</label>
-              <input
-                type="text"
+              <select
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value })}
                 className="input"
-                placeholder="Status"
-              />
+              >
+                <option value="">Select status</option>
+                {INFO_STATUS_OPTIONS.map((s) => (
+                  <option key={s} value={s}>
+                    {INFO_STATUS_LABELS[s]}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="label">Remarks</label>
@@ -710,6 +722,7 @@ const EditInfoModal = ({ info, onClose, onSubmit, isLoading, error, users }: Edi
       ...form,
       phone: form.phone || undefined,
       response: form.response || undefined,
+      status: form.status || undefined,
       remarks: form.remarks || undefined,
     }
     onSubmit(submitData)
@@ -747,7 +760,10 @@ const EditInfoModal = ({ info, onClose, onSubmit, isLoading, error, users }: Edi
               <label className="label">Response</label>
               <select
                 value={form.response}
-                onChange={(e) => setForm({ ...form, response: e.target.value })}
+                onChange={(e) => {
+                  const response = e.target.value
+                  setForm({ ...form, response, status: defaultInfoStatusForResponse(response) })
+                }}
                 className="input"
               >
                 <option value="">Select response</option>
@@ -760,12 +776,18 @@ const EditInfoModal = ({ info, onClose, onSubmit, isLoading, error, users }: Edi
             </div>
             <div>
               <label className="label">Status</label>
-              <input
-                type="text"
+              <select
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value })}
                 className="input"
-              />
+              >
+                <option value="">Select status</option>
+                {INFO_STATUS_OPTIONS.map((s) => (
+                  <option key={s} value={s}>
+                    {INFO_STATUS_LABELS[s]}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="label">Remarks</label>

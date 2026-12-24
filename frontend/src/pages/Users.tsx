@@ -1,10 +1,10 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../hooks/useAuth'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import api from '../services/api'
 import type { User } from '../types/auth'
-import { Plus, Edit2, Trash2, Search, ChevronLeft, ChevronRight, Loader2, AlertCircle, Eye, EyeOff } from 'lucide-react'
+import { Plus, Edit2, Trash2, Search, ChevronLeft, ChevronRight, Loader2, AlertCircle, Eye, EyeOff, ChevronDown } from 'lucide-react'
 import { getErrorMessage } from '../services/errors'
 
 interface ListResponse {
@@ -19,6 +19,9 @@ export const Users = () => {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
+  const [selectedHierarchyRootId, setSelectedHierarchyRootId] = useState<string | 'all'>('all')
+  const [rootSearchInput, setRootSearchInput] = useState('')
+  const [showRootDropdown, setShowRootDropdown] = useState(false)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
   const [viewingUser, setViewingUser] = useState<User | null>(null)
@@ -28,12 +31,63 @@ export const Users = () => {
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
   const limit = 20
+  const rootDropdownRef = useRef<HTMLDivElement>(null)
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['users', page, search],
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (rootDropdownRef.current && !rootDropdownRef.current.contains(event.target as Node)) {
+        setShowRootDropdown(false)
+      }
+    }
+
+    if (showRootDropdown) {
+      document.addEventListener('mousedown', handleClickOutside)
+      return () => document.removeEventListener('mousedown', handleClickOutside)
+    }
+  }, [showRootDropdown])
+
+  // BR-07: options for the person/downline selector. The backend already
+  // scopes this to self + authorized downlines for non-admin callers, so the
+  // dropdown only ever offers roots the current user is allowed to pick.
+  const { data: allUsersForSelector } = useQuery({
+    queryKey: ['users-for-selector'],
     queryFn: async () => {
       const res = await api.get<ListResponse>('/users', {
-        params: { page, limit, search: search || undefined },
+        params: { limit: 1000 },
+      })
+      return res.data.data
+    },
+  })
+
+  const filteredRootOptions = useMemo(() => {
+    if (!rootSearchInput) return allUsersForSelector || []
+    return (allUsersForSelector || []).filter(
+      (u) => u.name.toLowerCase().includes(rootSearchInput.toLowerCase()) || u.ir_id.includes(rootSearchInput)
+    )
+  }, [allUsersForSelector, rootSearchInput])
+
+  const selectedRoot = useMemo(() => {
+    if (selectedHierarchyRootId === 'all') return null
+    return allUsersForSelector?.find((u) => u.id === selectedHierarchyRootId) || null
+  }, [selectedHierarchyRootId, allUsersForSelector])
+
+  const handleRootSelect = (id: string | 'all') => {
+    setSelectedHierarchyRootId(id)
+    setPage(1)
+    setShowRootDropdown(false)
+    setRootSearchInput('')
+  }
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['users', page, search, selectedHierarchyRootId],
+    queryFn: async () => {
+      const res = await api.get<ListResponse>('/users', {
+        params: {
+          page,
+          limit,
+          search: search || undefined,
+          hierarchy_root_id: selectedHierarchyRootId !== 'all' ? selectedHierarchyRootId : undefined,
+        },
       })
       return res.data
     },
@@ -128,7 +182,7 @@ export const Users = () => {
         </div>
 
         <div className="card">
-          <div className="card-content border-b border-slate-200 dark:border-slate-700">
+          <div className="card-content border-b border-slate-200 dark:border-slate-700 space-y-4">
             <div className="flex gap-2">
               <Search size={20} className="text-slate-400 flex-shrink-0 mt-1" />
               <input
@@ -138,6 +192,54 @@ export const Users = () => {
                 onChange={handleSearch}
                 className="input"
               />
+            </div>
+
+            <div>
+              <label className="label text-sm">Person / Downline</label>
+              <div className="relative" ref={rootDropdownRef}>
+                <button
+                  onClick={() => setShowRootDropdown(!showRootDropdown)}
+                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-left flex items-center justify-between bg-white dark:bg-slate-900 hover:bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <span className="text-slate-900 dark:text-white">
+                    {selectedHierarchyRootId === 'all' ? 'All authorized users' : selectedRoot ? `${selectedRoot.name} (${selectedRoot.ir_id})` : 'Select person'}
+                  </span>
+                  <ChevronDown size={18} className="text-slate-400" />
+                </button>
+
+                {showRootDropdown && (
+                  <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto">
+                    <div className="sticky top-0 bg-white dark:bg-slate-900 p-2 border-b border-slate-200 dark:border-slate-700">
+                      <input
+                        type="text"
+                        placeholder="Search person name or IR ID..."
+                        value={rootSearchInput}
+                        onChange={(e) => setRootSearchInput(e.target.value)}
+                        className="input text-sm py-1"
+                      />
+                    </div>
+                    <button
+                      onClick={() => handleRootSelect('all')}
+                      className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 ${selectedHierarchyRootId === 'all' ? 'bg-blue-50 text-blue-600 font-medium' : 'text-slate-900 dark:text-white'}`}
+                    >
+                      All authorized users
+                    </button>
+                    {filteredRootOptions.map((u) => (
+                      <button
+                        key={u.id}
+                        onClick={() => handleRootSelect(u.id)}
+                        className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border-t border-slate-100 ${selectedHierarchyRootId === u.id ? 'bg-blue-50 text-blue-600 font-medium' : 'text-slate-900 dark:text-white'}`}
+                      >
+                        <div className="font-medium">{u.name}</div>
+                        <div className="text-xs text-slate-500 dark:text-slate-500">{u.ir_id}</div>
+                      </button>
+                    ))}
+                    {filteredRootOptions.length === 0 && (
+                      <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-500 text-center">No users found</div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -398,7 +500,7 @@ const CreateUserModal = ({ onClose, onSubmit, isLoading, error }: CreateUserModa
     phone: '',
     role: 'ir' as 'admin' | 'upline' | 'ir',
     upline_id: currentUser?.id || '',
-    status: '',
+    status: 'active',
     password: '',
     plans_shown: 0,
     drs_hit: 0,
@@ -554,13 +656,14 @@ const CreateUserModal = ({ onClose, onSubmit, isLoading, error }: CreateUserModa
             </div>
             <div>
               <label className="label">Status</label>
-              <input
-                type="text"
+              <select
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value })}
                 className="input"
-                placeholder="Optional"
-              />
+              >
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
@@ -735,12 +838,14 @@ const EditUserModal = ({ user, onClose, onSubmit, isLoading, error }: EditUserMo
             </div>
             <div>
               <label className="label">Status</label>
-              <input
-                type="text"
+              <select
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value })}
                 className="input"
-              />
+              >
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>

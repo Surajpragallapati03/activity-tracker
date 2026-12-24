@@ -20,8 +20,16 @@ func NewInfoService(repo *repository.InfoRepository, userRepo *repository.UserRe
 }
 
 func (s *InfoService) CreateInfo(ctx context.Context, req *models.CreateInfoRequest) (*models.Info, error) {
-	if req.Response != nil && !isValidResponse(*req.Response) {
+	if req.Response == nil || *req.Response == "" {
+		return nil, fmt.Errorf("response is required")
+	}
+	if !isValidResponse(*req.Response) {
 		return nil, fmt.Errorf("invalid response: %s", *req.Response)
+	}
+
+	status, err := resolveInfoStatus(*req.Response, req.Status)
+	if err != nil {
+		return nil, err
 	}
 
 	createdByID, err := uuid.Parse(req.CreatedBy)
@@ -42,7 +50,7 @@ func (s *InfoService) CreateInfo(ctx context.Context, req *models.CreateInfoRequ
 		ProspectName: req.ProspectName,
 		Phone:        req.Phone,
 		Response:     req.Response,
-		Status:       req.Status,
+		Status:       &status,
 		Remarks:      req.Remarks,
 		CreatedBy:    createdByID,
 	}
@@ -55,16 +63,63 @@ func (s *InfoService) CreateInfo(ctx context.Context, req *models.CreateInfoRequ
 	return info, nil
 }
 
+// resolveInfoStatus returns the Info status to persist for a Response.
+// An explicit valid status is a manual override and is used as-is; an
+// explicit but unrecognized status is a validation error, never silently
+// replaced. Otherwise the mapped default for the response is derived.
+func resolveInfoStatus(response string, explicitStatus *string) (string, error) {
+	if explicitStatus != nil && *explicitStatus != "" {
+		if !models.IsValidInfoStatus(*explicitStatus) {
+			return "", fmt.Errorf("invalid status: %s", *explicitStatus)
+		}
+		return *explicitStatus, nil
+	}
+	return models.DefaultInfoStatusForResponse(response), nil
+}
+
 func (s *InfoService) GetInfoByID(ctx context.Context, id uuid.UUID) (*models.Info, error) {
 	return s.repo.GetByID(ctx, id)
 }
 
 func (s *InfoService) UpdateInfo(ctx context.Context, id uuid.UUID, req *models.UpdateInfoRequest) (*models.Info, error) {
-	if req.Response != nil && *req.Response != "" && !isValidResponse(*req.Response) {
-		return nil, fmt.Errorf("invalid response: %s", *req.Response)
+	existing, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil {
+		return nil, fmt.Errorf("info not found")
 	}
 
-	err := s.repo.Update(ctx, id, req)
+	newResponse := existing.Response
+	if req.Response != nil && *req.Response != "" {
+		if !isValidResponse(*req.Response) {
+			return nil, fmt.Errorf("invalid response: %s", *req.Response)
+		}
+		newResponse = req.Response
+	}
+	if newResponse == nil {
+		return nil, fmt.Errorf("response is required")
+	}
+	responseChanged := existing.Response == nil || *existing.Response != *newResponse
+
+	var status string
+	if req.Status != nil && *req.Status != "" {
+		if !models.IsValidInfoStatus(*req.Status) {
+			return nil, fmt.Errorf("invalid status: %s", *req.Status)
+		}
+		status = *req.Status
+	} else if responseChanged {
+		status = models.DefaultInfoStatusForResponse(*newResponse)
+	} else if existing.Status != nil && models.IsValidInfoStatus(*existing.Status) {
+		status = *existing.Status
+	} else {
+		status = models.DefaultInfoStatusForResponse(*newResponse)
+	}
+
+	req.Response = newResponse
+	req.Status = &status
+
+	err = s.repo.Update(ctx, id, req)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, fmt.Errorf("info not found")

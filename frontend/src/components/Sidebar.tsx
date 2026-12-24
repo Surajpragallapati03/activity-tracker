@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ChevronDown, LayoutDashboard, Users, FileText, Calendar, CheckCircle, Gift, Heart, ChevronRight, TrendingUp, Bookmark, BarChart3, Clock } from 'lucide-react'
+import { ChevronDown, LayoutDashboard, Users, FileText, Calendar, CheckCircle, ChevronRight, TrendingUp, Bookmark, BarChart3, Clock } from 'lucide-react'
 
 interface SidebarProps {
   isCollapsed: boolean
@@ -27,9 +27,6 @@ export const Sidebar = ({ isCollapsed, onToggleCollapsed, isMobileOpen, onMobile
   const activityItems = [
     { href: '/invites', label: 'Invites', icon: Calendar },
     { href: '/plans', label: 'Plans', icon: CheckCircle },
-    { href: '/closings', label: 'Closings', icon: Gift },
-    { href: '/fg-invites', label: 'FG Invites', icon: Calendar },
-    { href: '/feel-goods', label: 'Feel Goods', icon: Heart },
   ]
 
   const isActive = (href: string) => location.pathname === href

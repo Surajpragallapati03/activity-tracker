@@ -37,10 +37,14 @@ func (h *PlanHandler) CreatePlan(c *gin.Context) {
 		return
 	}
 
-	plan, err := h.service.CreatePlan(c.Request.Context(), &req)
+	plan, err := h.service.CreatePlan(c.Request.Context(), &req, h.db)
 	if err != nil {
 		if strings.Contains(err.Error(), "invite not found") || strings.Contains(err.Error(), "invalid invite_id") {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if strings.Contains(err.Error(), "does not belong to the specified owner") {
+			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 			return
 		}
 		if isUniqueConstraintError(err) {

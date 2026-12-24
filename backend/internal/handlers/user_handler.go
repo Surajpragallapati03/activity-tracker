@@ -203,6 +203,44 @@ func (h *UserHandler) ListUsers(c *gin.Context) {
 
 	currentUser := GetCurrentUser(c)
 
+	// BR-07: hierarchy_root_id selects a person and all their descendants.
+	// Applied in SQL before search/pagination (see UserRepository.List), so
+	// totals and page counts are correct. Authorizing the root via the same
+	// CanAccessUser check as single-user access is sufficient: the subtree of
+	// an authorized root (self, or an existing downline) is always itself a
+	// subset of what the caller may already see, since the hierarchy is a
+	// tree — a downline's descendants are also the caller's downlines.
+	if query.HierarchyRootID != "" {
+		rootID, err := uuid.Parse(query.HierarchyRootID)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid hierarchy_root_id"})
+			return
+		}
+
+		rootUser, err := h.service.GetUserByID(c.Request.Context(), rootID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		if rootUser == nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "hierarchy_root_id not found"})
+			return
+		}
+		if !h.authz.CanAccessUser(c.Request.Context(), currentUser, rootUser) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			return
+		}
+
+		resp, err := h.service.ListUsers(c.Request.Context(), &query)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+
+		c.JSON(http.StatusOK, resp)
+		return
+	}
+
 	// Admin can see all users, non-admin can only see themselves and downlines
 	if currentUser.Role != "admin" {
 		// For non-admin, fetch all users to build hierarchy

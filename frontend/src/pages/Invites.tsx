@@ -4,9 +4,11 @@ import { useAuth } from '../hooks/useAuth'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import api from '../services/api'
 import { getErrorMessage } from '../services/errors'
-import type { User, Info, Invite } from '../types/auth'
+import type { User, Info, Invite, Plan } from '../types/auth'
 import { Plus, Edit2, Trash2, Search, ChevronLeft, ChevronRight, Loader2, AlertCircle, Eye, ChevronDown } from 'lucide-react'
 import { DateFilter } from '../components/DateFilter'
+import { CreatePlanModal } from '../components/CreatePlanModal'
+import { EditPlanModal } from '../components/EditPlanModal'
 import { getDateRangeForPreset, type DatePreset } from '../utils/dates'
 
 const toApiTime = (time: string) => {
@@ -50,6 +52,10 @@ export const Invites = () => {
   const [createError, setCreateError] = useState<string | null>(null)
   const [updateError, setUpdateError] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [creatingPlanForInvite, setCreatingPlanForInvite] = useState<Invite | null>(null)
+  const [editingPlanForInvite, setEditingPlanForInvite] = useState<Invite | null>(null)
+  const [createPlanError, setCreatePlanError] = useState<string | null>(null)
+  const [updatePlanError, setUpdatePlanError] = useState<string | null>(null)
   const [datePreset, setDatePreset] = useState<DatePreset>('all')
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
@@ -157,6 +163,55 @@ export const Invites = () => {
     },
     onError: (error) => {
       setDeleteError(getErrorMessage(error))
+    },
+  })
+
+  // BR-04: inline Create Plan / Edit Plan per Invite row.
+  const { data: planBeingEdited, isLoading: isLoadingPlanToEdit } = useQuery({
+    queryKey: ['plan-for-invite-edit', editingPlanForInvite?.plan_id],
+    queryFn: async () => {
+      const res = await api.get<Plan>(`/plans/${editingPlanForInvite!.plan_id}`)
+      return res.data
+    },
+    enabled: !!editingPlanForInvite?.plan_id,
+  })
+
+  const invalidatePlanRelatedQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ['invites'] })
+    queryClient.invalidateQueries({
+      predicate: (query) => typeof query.queryKey[0] === 'string' && (query.queryKey[0] as string).startsWith('plans'),
+    })
+    queryClient.invalidateQueries({ queryKey: ['users'] })
+  }
+
+  const createPlanMutation = useMutation({
+    mutationFn: async (req: any) => {
+      const endpoint = req.use_dkd ? '/plans/create-with-dkd' : '/plans'
+      const res = await api.post<Plan>(endpoint, req)
+      return res.data
+    },
+    onSuccess: () => {
+      invalidatePlanRelatedQueries()
+      setCreatingPlanForInvite(null)
+      setCreatePlanError(null)
+    },
+    onError: (error) => {
+      setCreatePlanError(getErrorMessage(error))
+    },
+  })
+
+  const updatePlanMutation = useMutation({
+    mutationFn: async (data: any) => {
+      const res = await api.put<Plan>(`/plans/${editingPlanForInvite!.plan_id}`, data)
+      return res.data
+    },
+    onSuccess: () => {
+      invalidatePlanRelatedQueries()
+      setEditingPlanForInvite(null)
+      setUpdatePlanError(null)
+    },
+    onError: (error) => {
+      setUpdatePlanError(getErrorMessage(error))
     },
   })
 
@@ -368,8 +423,6 @@ export const Invites = () => {
                       <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Mode</th>
                       <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Meeting Date</th>
                       <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Meeting Time</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Status</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Remarks</th>
                       <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">IR ID</th>
                       <th className="px-6 py-3 text-right text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Actions</th>
                     </tr>
@@ -383,11 +436,31 @@ export const Invites = () => {
                           <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{invite.mode || 'NA'}</td>
                           <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{invite.meeting_date || 'NA'}</td>
                           <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{invite.meeting_time || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{invite.status || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400 max-w-xs truncate" title={invite.remarks || ''}>{invite.remarks || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{invite.ir_id}</td>
+                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
+                            <span className="block font-medium text-slate-900 dark:text-white">{invite.ir_id}</span>
+                            {invite.owner_name && <span className="block text-xs text-slate-500 dark:text-slate-400">{invite.owner_name}</span>}
+                          </td>
                           <td className="px-6 py-4 text-right">
                             <div className="flex justify-end gap-2">
+                              {canEditInvite(invite) && (
+                                invite.plan_id ? (
+                                  <button
+                                    onClick={() => setEditingPlanForInvite(invite)}
+                                    className="px-3 py-1.5 text-sm rounded border border-blue-200 text-blue-600 hover:bg-blue-50"
+                                    title="Edit linked plan"
+                                  >
+                                    Edit Plan
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => setCreatingPlanForInvite(invite)}
+                                    className="px-3 py-1.5 text-sm rounded bg-blue-600 text-white hover:bg-blue-700"
+                                    title="Create a plan for this invite"
+                                  >
+                                    Create Plan
+                                  </button>
+                                )
+                              )}
                               <button
                                 onClick={() => setViewingInvite(invite)}
                                 className="p-2 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded text-slate-600 dark:text-slate-400"
@@ -502,6 +575,42 @@ export const Invites = () => {
           error={deleteError}
         />
       )}
+
+      {creatingPlanForInvite && (
+        <CreatePlanModal
+          onClose={() => {
+            setCreatingPlanForInvite(null)
+            setCreatePlanError(null)
+          }}
+          onSubmit={(data) => createPlanMutation.mutate(data)}
+          isLoading={createPlanMutation.isPending}
+          error={createPlanError}
+          users={getOwnersForActivitySelector}
+          invites={[]}
+          infos={allInfos || []}
+          currentUser={currentUser}
+          lockedInvite={{
+            invite: creatingPlanForInvite,
+            ownerIrId: creatingPlanForInvite.ir_id,
+            prospectName: allInfos?.find((i) => i.id === creatingPlanForInvite.info_id)?.prospect_name || 'Unknown',
+          }}
+        />
+      )}
+
+      {editingPlanForInvite && planBeingEdited && (
+        <EditPlanModal
+          plan={planBeingEdited}
+          onClose={() => {
+            setEditingPlanForInvite(null)
+            setUpdatePlanError(null)
+          }}
+          onSubmit={(data) => updatePlanMutation.mutate(data)}
+          isLoading={updatePlanMutation.isPending || isLoadingPlanToEdit}
+          error={updatePlanError}
+          users={getOwnersForActivitySelector}
+          currentUser={currentUser}
+        />
+      )}
     </DashboardLayout>
   )
 }
@@ -537,16 +646,8 @@ const ViewInviteModal = ({ invite, info, onClose }: ViewInviteModalProps) => {
             <p className="text-slate-700 dark:text-slate-300">{invite.meeting_time || 'NA'}</p>
           </div>
           <div>
-            <label className="label">Status</label>
-            <p className="text-slate-700 dark:text-slate-300">{invite.status || 'NA'}</p>
-          </div>
-          <div>
-            <label className="label">Remarks</label>
-            <p className="text-slate-700 dark:text-slate-300">{invite.remarks || 'NA'}</p>
-          </div>
-          <div>
             <label className="label">IR ID</label>
-            <p className="text-slate-700 dark:text-slate-300">{invite.ir_id}</p>
+            <p className="text-slate-700 dark:text-slate-300">{invite.ir_id}{invite.owner_name ? ` — ${invite.owner_name}` : ''}</p>
           </div>
           {invite.created_at && (
             <div>
@@ -595,8 +696,6 @@ const CreateInviteModal = ({ onClose, onSubmit, isLoading, error, users, infos, 
     meeting_date: '',
     meeting_time: '',
     mode: 'virtual',
-    status: '',
-    remarks: '',
   })
 
   useEffect(() => {
@@ -674,8 +773,6 @@ const CreateInviteModal = ({ onClose, onSubmit, isLoading, error, users, infos, 
         mode: form.mode || 'virtual',
         meeting_date: form.meeting_date || undefined,
         meeting_time: toApiTime(form.meeting_time),
-        status: form.status,
-        remarks: form.remarks || undefined,
       }
       onSubmit(submitData)
     } else {
@@ -686,7 +783,6 @@ const CreateInviteModal = ({ onClose, onSubmit, isLoading, error, users, infos, 
         ...form,
         meeting_date: form.meeting_date || undefined,
         meeting_time: toApiTime(form.meeting_time),
-        remarks: form.remarks || undefined,
       }
       onSubmit(submitData)
     }
@@ -844,27 +940,6 @@ const CreateInviteModal = ({ onClose, onSubmit, isLoading, error, users, infos, 
                     className="input"
                   />
                 </div>
-                <div>
-                  <label className="label">Status</label>
-                  <input
-                    type="text"
-                    
-                    value={form.status}
-                    onChange={(e) => setForm({ ...form, status: e.target.value })}
-                    className="input"
-                    placeholder="Status"
-                  />
-                </div>
-                <div>
-                  <label className="label">Remarks</label>
-                  <textarea
-                    value={form.remarks}
-                    onChange={(e) => setForm({ ...form, remarks: e.target.value })}
-                    className="input"
-                    placeholder="Remarks"
-                    rows={3}
-                  />
-                </div>
               </>
             )}
           </div>
@@ -900,8 +975,6 @@ const EditInviteModal = ({ invite, onClose, onSubmit, isLoading, error, users, i
     meeting_date: invite.meeting_date || '',
     meeting_time: invite.meeting_time || '',
     mode: invite.mode || 'virtual',
-    status: invite.status,
-    remarks: invite.remarks || '',
   })
 
   const isAdmin = currentUser?.role === 'admin'
@@ -912,7 +985,6 @@ const EditInviteModal = ({ invite, onClose, onSubmit, isLoading, error, users, i
       ...form,
       meeting_date: form.meeting_date || undefined,
       meeting_time: toApiTime(form.meeting_time),
-      remarks: form.remarks || undefined,
     }
     onSubmit(submitData)
   }
@@ -970,25 +1042,6 @@ const EditInviteModal = ({ invite, onClose, onSubmit, isLoading, error, users, i
                 value={form.meeting_time}
                 onChange={(e) => setForm({ ...form, meeting_time: e.target.value })}
                 className="input"
-              />
-            </div>
-            <div>
-              <label className="label">Status</label>
-              <input
-                type="text"
-                
-                value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value })}
-                className="input"
-              />
-            </div>
-            <div>
-              <label className="label">Remarks</label>
-              <textarea
-                value={form.remarks}
-                onChange={(e) => setForm({ ...form, remarks: e.target.value })}
-                className="input"
-                rows={3}
               />
             </div>
             {isAdmin && (

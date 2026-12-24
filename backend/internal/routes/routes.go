@@ -23,9 +23,6 @@ func Setup(r *gin.Engine, db *pgxpool.Pool, cfg *config.Config) {
 	SetupInfoRoutes(protected, db, authzService)
 	SetupInviteRoutes(protected, db, authzService)
 	SetupPlanRoutes(protected, db, authzService)
-	SetupClosingRoutes(protected, db, authzService)
-	SetupFGInviteRoutes(protected, db, authzService)
-	SetupFeelGoodRoutes(protected, db, authzService)
 	SetupDailyUpdateRoutes(protected, db, authzService)
 	SetupReportRoutes(protected, db, authzService)
 }

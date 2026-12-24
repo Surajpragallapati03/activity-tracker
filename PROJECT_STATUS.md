@@ -17,123 +17,65 @@ Internal activity tracker for a team of fewer than 50 users.
 - Google OAuth: Working
 - Neon PostgreSQL: Production database
 - Default Admin: Seeded
-- Backend health check: Working
-- Vercel SPA routing: Fixed
-- Production smoke testing: Completed
+
+**BRD v1.0 (below) has been implemented and verified against a local Docker Postgres only.** Production has NOT been migrated or deployed. Migrations `000012`–`000014` are pending against Neon until a separate, explicitly approved deployment.
+
+## Activity Chain
+
+```
+Info -> Invite -> Plan
+```
+
+Closings, FG Invites and FeelGoods were removed completely in BRD v1.0 (schema, backend, frontend). There is no archive of their data; recovery depends on operational backups taken before migration `000012`, not an application feature.
 
 ## Completed
 
 - Authentication: Google OAuth + IR ID/password
-- User management and hierarchy
-- Infos
-- Invites
-- Plans
-- Closings
-- FG Invites
-- Feel Goods
+- User management and hierarchy, including a person + all-descendants filter (`hierarchy_root_id` on `GET /users`)
+- Infos, with a Response-driven Status enum (`invite` / `preinvite` / `reinfo`, editable override)
+- Invites, with inline Create Plan / Edit Plan per row
+- Plans, with pipeline status/remarks retained and generic status removed
 - Dashboard metrics
-- Pipeline Updates
+- Pipeline Updates, including Individual/Team Telegram pipeline sharing
 - KIV
-- Individual Reports
-- Team Reports
-- Excel/CSV/PDF exports
+- Individual Reports, Team Reports (Closings/FG Invites/FeelGoods metrics removed)
+- Excel/CSV/PDF exports (columns realigned after metric removal)
 - Light/Dark/System theme
 - Profile/password management
-- Plans Shown and DRs Hit metrics
-- Production deployment
+- Plans Shown and DRs Hit metrics (increment is atomic with Plan creation, credited to the Plan's actual `ir_id` owner, never the logged-in creator)
+- Daily Updates, now covering only Info/Invite/Plan
 
-## Daily Updates
+## BRD v1.0 — Implemented (23 Dec 2026)
 
-**Status: In progress**
+Simplified the activity chain and added several targeted improvements. See git history for the full diff; summary by requirement:
 
-Daily Updates is a bulk-entry convenience page over the existing six activities.
-
-It is NOT a new activity type and must NOT create a separate activity table.
-
-### General Rules
-
-- User can select any past, current, or future date.
-- Selected date represents the Daily Updates activity/update date.
-- Show only the logged-in user's own activities.
-- Existing records for the selected date are loaded.
-- Multiple rows can be added where existing activity rules permit.
-- Existing records can be edited and deleted.
-- New records can be added.
-- One Save Daily Updates action persists all changes.
-- Save must use one backend request and one database transaction.
-- Any failure rolls back the entire save.
-- Existing activity pages must remain unchanged.
-- Preserve existing activity authorization, validation, relationships, and business logic.
-- Prospect names must be displayed instead of UUIDs/IR IDs.
-
-### Activity Dates
-
-| Activity | Date |
+| Req | Summary |
 |---|---|
-| Info | Daily Updates date |
-| Invite | Meeting Date defaults to Daily Updates date but is independently editable |
-| Plan | Daily Updates date |
-| Closing | Daily Updates date |
-| FG Invite | Meeting Date defaults to Daily Updates date but is independently editable |
-| Feel Good | Daily Updates date |
+| BR-01 | Info `response` -> `status` mapping (A/AB->invite, B->preinvite, BC/C->reinfo); manual override preserved; applied in create/update/DKD/Daily Updates |
+| BR-02 | Closings, FG Invites, FeelGoods removed end-to-end (routes, handlers, services, repos, models, tables) |
+| BR-03 | `invites.status`, `invites.remarks` dropped |
+| BR-04 | Invites list shows Create Plan / Edit Plan per row via a `plan_id` join; shared `CreatePlanModal` component (locked-context mode for the inline path); Plan create is transactional with the `plans_shown` increment |
+| BR-05 | `plans.status` (generic) dropped; `pipeline_status` and `remarks` retained |
+| BR-06 | Infos/Invites/Plans lists resolve `owner_name` via a `LEFT JOIN users` on the activity's own `ir_id` |
+| BR-07 | `GET /users?hierarchy_root_id=` resolves a person + all descendants via a recursive CTE, authorized via the existing `CanAccessUser` check |
+| BR-08 | User Status is a controlled Active/Inactive dropdown (backend validation already existed; frontend converted from free text) |
+| BR-09 | Daily Updates reduced to Info/Invite/Plan only |
+| BR-10 | Reports no longer show retired metrics or the Telegram preview |
+| BR-11 | Telegram pipeline preview moved to Pipeline Updates, reusing `useTelegramPipelineMessage` unchanged; overlapping team verticals deduplicated by Plan ID |
+| BR-12 | Plan Scheduler untouched |
 
-`created_at` is not relevant to Daily Updates date handling.
+### Migrations
 
-### Activity Eligibility
+| Version | File | Effect |
+|---|---|---|
+| 000012 | `drop_retired_activity_tables` | Drops `feel_goods`, `fg_invites`, `closings` (child-to-parent). Destructive — rows unrecoverable. |
+| 000013 | `drop_retired_activity_columns` | Drops `invites.status`, `invites.remarks`, `plans.status`. Destructive — values unrecoverable. |
+| 000014 | `normalize_info_status` | Data-only backfill of `infos.status` to the canonical enum from `response`. Down is a no-op; original free text unrecoverable. |
 
-Preserve the existing activity progression:
+Applied and verified against local dev Postgres: 85 infos / 81 invites / 70 plans / 3 users retained throughout; all five pipeline states intact; all Info rows normalized (0 rows had an out-of-range `response`).
 
-Info → Invite → Plan → Closing → FG Invite → Feel Good
+### Known limitations
 
-Daily Updates selection lists must use the existing activity eligibility rules and only show the logged-in user's eligible records.
-
-- Invite → user's eligible Infos
-- Plan → user's eligible Invites
-- Closing → user's eligible Plans
-- FG Invite → user's eligible Closings
-- Feel Good → user's eligible FG Invites
-
-Do not show downline, upline, or other IR records simply because the user can view them elsewhere.
-
-### Activity Forms
-
-Daily Updates should provide the same relevant fields, options, validation, and business behavior as the existing activity forms.
-
-Do not create alternate business rules.
-
-### Plan Rules
-
-New Plans created through Daily Updates must preserve existing behavior:
-
-- `pipeline_status = tentative`
-- `plans_shown` increments once after successful creation
-- Updates do not increment `plans_shown`
-
-### CRUD
-
-- Existing records use their existing IDs.
-- New rows are created normally.
-- Existing rows can be edited.
-- Existing rows marked for deletion are deleted when the transaction commits.
-- New unsaved rows removed before Save do not require database deletion.
-
-### Scope
-
-Daily Updates only.
-
-Do not implement:
-- Telegram
-- Plan Scheduler
-- Meeting Attendance
-
-## Current Next Step
-
-Complete and stabilize Daily Updates:
-
-1. Implement the finalized activity/eligibility rules above.
-2. Ensure user-specific records and prospect selection.
-3. Ensure correct date handling.
-4. Ensure create/update/delete work transactionally.
-5. Polish the Daily Updates UI.
-6. Verify all six activity types.
-7. Run backend/frontend builds and regression checks.
+- No automated test suite exists in this repository (no `*_test.go` files, no frontend test runner configured). Verification for this BRD was via `go build`/`go vet`, `tsc -b`/`vite build`/`oxlint`, and direct SQL verification against local data — not unit/integration tests. Adding a test framework was out of scope for this change.
+- `backend/.env` was not read during this work (file permissions restricted it); all local migrations were applied by executing SQL directly against the Docker Postgres container, not via `go run ./cmd/server`. Confirm `.env` before next deploy.
+- Down migrations for `000012`/`000013`/`000014` restore schema only, never the data that was present at drop time.

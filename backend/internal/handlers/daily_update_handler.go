@@ -117,33 +117,6 @@ func (h *DailyUpdateHandler) verifyDailyUpdateAuthorization(ctx *gin.Context, us
 		}
 	}
 
-	// Check Closings
-	if req.Closings != nil {
-		for _, activity := range req.Closings {
-			if !h.verifyActivityAuthorization(requestContext, user, activity, "closing", targetIRID) {
-				return false
-			}
-		}
-	}
-
-	// Check FG Invites
-	if req.FGInvites != nil {
-		for _, activity := range req.FGInvites {
-			if !h.verifyActivityAuthorization(requestContext, user, activity, "fg_invite", targetIRID) {
-				return false
-			}
-		}
-	}
-
-	// Check Feel Goods
-	if req.FeelGoods != nil {
-		for _, activity := range req.FeelGoods {
-			if !h.verifyActivityAuthorization(requestContext, user, activity, "feel_good", targetIRID) {
-				return false
-			}
-		}
-	}
-
 	return true
 }
 
@@ -165,12 +138,6 @@ func (h *DailyUpdateHandler) verifyActivityAuthorization(ctx context.Context, us
 			irID, err = h.repo.GetInviteIRID(ctx, activity.ID)
 		case "plan":
 			irID, err = h.repo.GetPlanIRID(ctx, activity.ID)
-		case "closing":
-			irID, err = h.repo.GetClosingIRID(ctx, activity.ID)
-		case "fg_invite":
-			irID, err = h.repo.GetFGInviteIRID(ctx, activity.ID)
-		case "feel_good":
-			irID, err = h.repo.GetFeelGoodIRID(ctx, activity.ID)
 		default:
 			return false
 		}

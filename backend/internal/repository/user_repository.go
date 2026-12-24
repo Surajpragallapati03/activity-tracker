@@ -280,6 +280,28 @@ func (r *UserRepository) List(ctx context.Context, query *models.ListUsersQuery)
 		argNum++
 	}
 
+	if query.HierarchyRootID != "" {
+		if whereClause != "" {
+			whereClause += " AND"
+		} else {
+			whereClause = "WHERE"
+		}
+		// Selected person + every descendant at any depth (BR-07). UNION (not
+		// UNION ALL) de-duplicates and terminates even if the hierarchy ever
+		// contains a cycle. Applied here so it composes with search/status
+		// and is in effect before LIMIT/OFFSET, keeping totals/pages correct.
+		whereClause += fmt.Sprintf(` id IN (
+			WITH RECURSIVE subtree AS (
+				SELECT id FROM users WHERE id = $%d
+				UNION
+				SELECT u.id FROM users u JOIN subtree s ON u.upline_id = s.id
+			)
+			SELECT id FROM subtree
+		)`, argNum)
+		args = append(args, query.HierarchyRootID)
+		argNum++
+	}
+
 	if whereClause == "" {
 		whereClause = "WHERE 1=1"
 	}

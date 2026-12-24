@@ -17,6 +17,7 @@ type Info struct {
 	CreatedBy    uuid.UUID `json:"created_by"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+	OwnerName    *string   `json:"owner_name,omitempty"`
 }
 
 type CreateInfoRequest struct {
@@ -54,4 +55,39 @@ type ListInfosResponse struct {
 	Total int64  `json:"total"`
 	Page  int    `json:"page"`
 	Limit int    `json:"limit"`
+}
+
+// Canonical Info status values. Response drives the default; the user may
+// manually override to any of these three.
+const (
+	InfoStatusInvite    = "invite"
+	InfoStatusPreinvite = "preinvite"
+	InfoStatusReinfo    = "reinfo"
+)
+
+// DefaultInfoStatusForResponse returns the mapped default status for a
+// Response code (A/AB/B/BC/C). Response must already be validated;
+// unrecognized values return "".
+func DefaultInfoStatusForResponse(response string) string {
+	switch response {
+	case "A", "AB":
+		return InfoStatusInvite
+	case "B":
+		return InfoStatusPreinvite
+	case "BC", "C":
+		return InfoStatusReinfo
+	default:
+		return ""
+	}
+}
+
+// IsValidInfoStatus reports whether status is one of the three canonical
+// Info status values.
+func IsValidInfoStatus(status string) bool {
+	switch status {
+	case InfoStatusInvite, InfoStatusPreinvite, InfoStatusReinfo:
+		return true
+	default:
+		return false
+	}
 }

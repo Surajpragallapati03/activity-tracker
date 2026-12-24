@@ -4,7 +4,8 @@ import { useAuth } from '../hooks/useAuth'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import api from '../services/api'
 import { getErrorMessage } from '../services/errors'
-import type { Info, Invite, Plan, Closing, FGInvite, FeelGood, User } from '../types/auth'
+import type { Info, Invite, Plan, User } from '../types/auth'
+import { INFO_STATUS_LABELS, INFO_STATUS_OPTIONS, defaultInfoStatusForResponse } from '../types/auth'
 import { Plus, Save, Loader2, AlertCircle, ChevronDown, Edit2, Trash2, Check, X } from 'lucide-react'
 
 interface DailyUpdateResponse {
@@ -12,9 +13,6 @@ interface DailyUpdateResponse {
   infos: Info[]
   invites: Invite[]
   plans: Plan[]
-  closings: Closing[]
-  fg_invites: FGInvite[]
-  feel_goods: FeelGood[]
 }
 
 interface ActivityUpdate {
@@ -30,9 +28,6 @@ interface DailyUpdateRequest {
   infos: ActivityUpdate[]
   invites: ActivityUpdate[]
   plans: ActivityUpdate[]
-  closings: ActivityUpdate[]
-  fg_invites: ActivityUpdate[]
-  feel_goods: ActivityUpdate[]
 }
 
 interface UserListResponse {
@@ -62,7 +57,7 @@ export const DailyUpdates = () => {
   const [changes, setChanges] = useState<Map<string, ActivityUpdate>>(new Map())
   const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set())
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['infos', 'invites', 'plans', 'closings', 'fg_invites', 'feel_goods']))
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['infos', 'invites', 'plans']))
   const [saveError, setSaveError] = useState<string | null>(null)
   const ownerDropdownRef = useRef<HTMLDivElement>(null)
 
@@ -111,22 +106,6 @@ export const DailyUpdates = () => {
     queryKey: ['plans-for-selector'],
     queryFn: async () => {
       const res = await api.get<any>('/plans', { params: { limit: 1000 } })
-      return res.data.data
-    },
-  })
-
-  const { data: allClosingsRaw } = useQuery({
-    queryKey: ['closings-for-selector'],
-    queryFn: async () => {
-      const res = await api.get<any>('/closings', { params: { limit: 1000 } })
-      return res.data.data
-    },
-  })
-
-  const { data: allFGInvitesRaw } = useQuery({
-    queryKey: ['fg-invites-for-selector'],
-    queryFn: async () => {
-      const res = await api.get<any>('/fg-invites', { params: { limit: 1000 } })
       return res.data.data
     },
   })
@@ -191,20 +170,11 @@ export const DailyUpdates = () => {
   const allInfos = allInfosRaw?.filter((i: any) => i.ir_id === targetIRID) || []
   const allInvites = allInvitesRaw?.filter((i: any) => i.ir_id === targetIRID) || []
   const allPlans = allPlansRaw?.filter((i: any) => i.ir_id === targetIRID) || []
-  const allClosings = allClosingsRaw?.filter((i: any) => i.ir_id === targetIRID) || []
-  const allFGInvites = allFGInvitesRaw?.filter((i: any) => i.ir_id === targetIRID) || []
 
   // Activity progression: filter to show only prospects eligible for the next step
   const inviteInfoIds = new Set<string>(allInvites.map((inv: any) => inv.info_id))
 
   const planInviteIds = new Set<string>(allPlans.map((plan: any) => plan.invite_id))
-
-  const closingPlanIds = new Set(allClosings.map((closing: any) => closing.plan_id))
-  const availablePlansForClosings = allPlans.filter((plan: any) => !closingPlanIds.has(plan.id))
-
-  const fgInviteClosingIds = new Set(allFGInvites.map((fg: any) => fg.closing_id))
-  const availableClosingsForFGInvites = allClosings.filter((closing: any) => !fgInviteClosingIds.has(closing.id))
-
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -214,9 +184,6 @@ export const DailyUpdates = () => {
         infos: [],
         invites: [],
         plans: [],
-        closings: [],
-        fg_invites: [],
-        feel_goods: [],
       }
 
       changes.forEach((change) => {
@@ -242,7 +209,7 @@ export const DailyUpdates = () => {
   })
 
   const extractTypeFromChangeKey = (changeKey: string): string => {
-    const types = ['infos', 'invites', 'plans', 'closings', 'fg_invites', 'feel_goods']
+    const types = ['infos', 'invites', 'plans']
     for (const type of types) {
       if (changeKey.startsWith(`${type}-`)) {
         return type
@@ -301,7 +268,7 @@ export const DailyUpdates = () => {
     const newId = `new-${type}-${Date.now()}`
     const key = `${type}-${newId}`
     const defaultData: Record<string, any> = {}
-    if (type === 'invites' || type === 'fg_invites') {
+    if (type === 'invites') {
       defaultData['mode'] = 'virtual'
     }
     setChanges(new Map(changes.set(key, {
@@ -518,8 +485,6 @@ export const DailyUpdates = () => {
               { key: 'mode', label: 'Mode' },
               { key: 'meeting_date', label: 'Meeting Date' },
               { key: 'meeting_time', label: 'Time' },
-              { key: 'status', label: 'Status' },
-              { key: 'remarks', label: 'Remarks' },
             ], (activity, isEditing, changeKey) => {
               const handleCancel = () => {
                 const type = extractTypeFromChangeKey(changeKey)
@@ -554,7 +519,6 @@ export const DailyUpdates = () => {
               { key: 'ul2', label: 'UL2' },
               { key: 'quoted_amount', label: 'Quoted Amount' },
               { key: 'expected_uvs', label: 'UVs' },
-              { key: 'status', label: 'Status' },
               { key: 'pipeline_status', label: 'Pipeline' },
             ], (activity, isEditing, changeKey) => {
               const handleCancel = () => {
@@ -574,113 +538,6 @@ export const DailyUpdates = () => {
                   invites={allInvites}
                   prospects={allInfos}
                   usedInviteIds={planInviteIds}
-                  isEditing={isEditing}
-                  getFieldValue={(field, fallback) => getFieldValue(changeKey, field, fallback)}
-                  onEdit={() => setEditingId(changeKey)}
-                  onCancel={handleCancel}
-                  onSave={() => setEditingId(null)}
-                  onFieldChange={(field, value) => handleActivityChange(changeKey, field, value)}
-                  onDelete={() => handleDeleteActivity(changeKey)}
-                />
-              )
-            })}
-            {renderTable('closings', 'Closings', dailyUpdate.closings, [
-              { key: 'prospect', label: 'Prospect' },
-              { key: 'closing_date', label: 'Closing Date' },
-              { key: 'status', label: 'Status' },
-              { key: 'remarks', label: 'Remarks' },
-            ], (activity, isEditing, changeKey) => {
-              const handleCancel = () => {
-                const type = extractTypeFromChangeKey(changeKey)
-                const id = changeKey.substring(type.length + 1)
-                if (id.startsWith('new-')) {
-                  const newChanges = new Map(changes)
-                  newChanges.delete(changeKey)
-                  setChanges(newChanges)
-                }
-                setEditingId(null)
-              }
-              return (
-                <ClosingTableRow
-                  key={changeKey}
-                  closing={activity}
-                  plans={availablePlansForClosings}
-                  invites={allInvites}
-                  prospects={allInfos}
-                  isEditing={isEditing}
-                  defaultClosingDate={selectedDate}
-                  getFieldValue={(field, fallback) => getFieldValue(changeKey, field, fallback)}
-                  onEdit={() => setEditingId(changeKey)}
-                  onCancel={handleCancel}
-                  onSave={() => setEditingId(null)}
-                  onFieldChange={(field, value) => handleActivityChange(changeKey, field, value)}
-                  onDelete={() => handleDeleteActivity(changeKey)}
-                />
-              )
-            })}
-            {renderTable('fg_invites', 'FG Invites', dailyUpdate.fg_invites, [
-              { key: 'prospect', label: 'Prospect' },
-              { key: 'mode', label: 'Mode' },
-              { key: 'meeting_date', label: 'Meeting Date' },
-              { key: 'meeting_time', label: 'Time' },
-              { key: 'status', label: 'Status' },
-              { key: 'remarks', label: 'Remarks' },
-            ], (activity, isEditing, changeKey) => {
-              const handleCancel = () => {
-                const type = extractTypeFromChangeKey(changeKey)
-                const id = changeKey.substring(type.length + 1)
-                if (id.startsWith('new-')) {
-                  const newChanges = new Map(changes)
-                  newChanges.delete(changeKey)
-                  setChanges(newChanges)
-                }
-                setEditingId(null)
-              }
-              return (
-                <FGInviteTableRow
-                  key={changeKey}
-                  fgInvite={activity}
-                  closings={availableClosingsForFGInvites}
-                  plans={allPlans}
-                  invites={allInvites}
-                  prospects={allInfos}
-                  isEditing={isEditing}
-                  defaultMeetingDate={selectedDate}
-                  getFieldValue={(field, fallback) => getFieldValue(changeKey, field, fallback)}
-                  onEdit={() => setEditingId(changeKey)}
-                  onCancel={handleCancel}
-                  onSave={() => setEditingId(null)}
-                  onFieldChange={(field, value) => handleActivityChange(changeKey, field, value)}
-                  onDelete={() => handleDeleteActivity(changeKey)}
-                />
-              )
-            })}
-            {renderTable('feel_goods', 'Feel Goods', dailyUpdate.feel_goods, [
-              { key: 'prospect', label: 'Prospect' },
-              { key: 'ul1', label: 'UL1' },
-              { key: 'ul2', label: 'UL2' },
-              { key: 'status', label: 'Status' },
-              { key: 'remarks', label: 'Remarks' },
-            ], (activity, isEditing, changeKey) => {
-              const handleCancel = () => {
-                const type = extractTypeFromChangeKey(changeKey)
-                const id = changeKey.substring(type.length + 1)
-                if (id.startsWith('new-')) {
-                  const newChanges = new Map(changes)
-                  newChanges.delete(changeKey)
-                  setChanges(newChanges)
-                }
-                setEditingId(null)
-              }
-              return (
-                <FeelGoodTableRow
-                  key={changeKey}
-                  feelGood={activity}
-                  fgInvites={allFGInvites}
-                  closings={allClosings}
-                  plans={allPlans}
-                  invites={allInvites}
-                  prospects={allInfos}
                   isEditing={isEditing}
                   getFieldValue={(field, fallback) => getFieldValue(changeKey, field, fallback)}
                   onEdit={() => setEditingId(changeKey)}
@@ -759,7 +616,11 @@ const InfoTableRow = ({ info, isEditing, getFieldValue, onEdit, onCancel, onSave
         <td className="px-4 py-3">
           <select
             value={getFieldValue('response', '')}
-            onChange={(e) => onFieldChange('response', e.target.value || null)}
+            onChange={(e) => {
+              const response = e.target.value
+              onFieldChange('response', response || null)
+              onFieldChange('status', response ? defaultInfoStatusForResponse(response) : '')
+            }}
             className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
           >
             <option value="">—</option>
@@ -771,13 +632,18 @@ const InfoTableRow = ({ info, isEditing, getFieldValue, onEdit, onCancel, onSave
           </select>
         </td>
         <td className="px-4 py-3">
-          <input
-            type="text"
+          <select
             value={getFieldValue('status', '')}
             onChange={(e) => onFieldChange('status', e.target.value)}
-            placeholder="Status *"
             className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          />
+          >
+            <option value="">Select status</option>
+            {INFO_STATUS_OPTIONS.map((s) => (
+              <option key={s} value={s}>
+                {INFO_STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
         </td>
         <td className="px-4 py-3">
           <input
@@ -823,7 +689,7 @@ const InfoTableRow = ({ info, isEditing, getFieldValue, onEdit, onCancel, onSave
     <tr className="border-b dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800">
       <td className="px-4 py-3 text-sm">{getFieldValue('prospect_name', info.prospect_name)}</td>
       <td className="px-4 py-3 text-sm">{getFieldValue('response', info.response) || '—'}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('status', info.status)}</td>
+      <td className="px-4 py-3 text-sm">{INFO_STATUS_LABELS[getFieldValue('status', info.status)] || getFieldValue('status', info.status) || '—'}</td>
       <td className="px-4 py-3 text-sm">{getFieldValue('phone', info.phone) || '—'}</td>
       <td className="px-4 py-3 text-sm">{getFieldValue('remarks', info.remarks) || '—'}</td>
       <td className="px-4 py-3 text-center">
@@ -957,24 +823,6 @@ const InviteTableRow = ({ invite, prospects, usedProspectIds, isEditing, default
             className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
           />
         </td>
-        <td className="px-4 py-3">
-          <input
-            type="text"
-            value={getFieldValue('status', '')}
-            onChange={(e) => onFieldChange('status', e.target.value)}
-            placeholder="Status *"
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          />
-        </td>
-        <td className="px-4 py-3">
-          <input
-            type="text"
-            value={getFieldValue('remarks', '')}
-            onChange={(e) => onFieldChange('remarks', e.target.value || null)}
-            placeholder="Remarks"
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          />
-        </td>
         <td className="px-4 py-3 text-center">
           <div className="flex items-center justify-center gap-2">
             <button
@@ -1003,8 +851,6 @@ const InviteTableRow = ({ invite, prospects, usedProspectIds, isEditing, default
       <td className="px-4 py-3 text-sm">{getFieldValue('mode', invite.mode) || '—'}</td>
       <td className="px-4 py-3 text-sm">{getFieldValue('meeting_date', invite.meeting_date) || '—'}</td>
       <td className="px-4 py-3 text-sm">{fromApiTime(getFieldValue('meeting_time', invite.meeting_time) || '') || '—'}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('status', invite.status)}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('remarks', invite.remarks) || '—'}</td>
       <td className="px-4 py-3 text-center">
         <div className="flex items-center justify-center gap-2">
           <button
@@ -1152,15 +998,6 @@ const PlanTableRow = ({ plan, invites, prospects, usedInviteIds, isEditing, getF
           />
         </td>
         <td className="px-4 py-3">
-          <input
-            type="text"
-            value={getFieldValue('status', '')}
-            onChange={(e) => onFieldChange('status', e.target.value)}
-            placeholder="Status *"
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          />
-        </td>
-        <td className="px-4 py-3">
           <select
             value={getFieldValue('pipeline_status', 'tentative')}
             onChange={(e) => onFieldChange('pipeline_status', e.target.value)}
@@ -1202,412 +1039,7 @@ const PlanTableRow = ({ plan, invites, prospects, usedInviteIds, isEditing, getF
       <td className="px-4 py-3 text-sm">{getFieldValue('ul2', plan.ul2)}</td>
       <td className="px-4 py-3 text-sm">{getFieldValue('quoted_amount', plan.quoted_amount)}</td>
       <td className="px-4 py-3 text-sm">{getFieldValue('expected_uvs', plan.expected_uvs)}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('status', plan.status)}</td>
       <td className="px-4 py-3 text-sm">{getFieldValue('pipeline_status', plan.pipeline_status)}</td>
-      <td className="px-4 py-3 text-center">
-        <div className="flex items-center justify-center gap-2">
-          <button
-            onClick={onEdit}
-            className="p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded"
-            title="Edit"
-          >
-            <Edit2 size={16} />
-          </button>
-          <button
-            onClick={onDelete}
-            className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
-            title="Delete"
-          >
-            <Trash2 size={16} />
-          </button>
-        </div>
-      </td>
-    </tr>
-  )
-}
-
-interface ClosingTableRowProps {
-  closing: Closing
-  plans: Plan[]
-  invites: Invite[]
-  prospects: Info[]
-  isEditing: boolean
-  defaultClosingDate?: string
-  getFieldValue: (field: string, fallback?: any) => any
-  onEdit: () => void
-  onCancel: () => void
-  onSave: () => void
-  onFieldChange: (field: string, value: any) => void
-  onDelete: () => void
-}
-
-const ClosingTableRow = ({ closing, plans, invites, prospects, isEditing, defaultClosingDate, getFieldValue, onEdit, onCancel, onSave, onFieldChange, onDelete }: ClosingTableRowProps) => {
-  const getProspectName = () => {
-    const pendingPlanId = getFieldValue('plan_id', null)
-    const planId = pendingPlanId || closing.plan_id
-    const plan = plans.find((p) => p.id === planId)
-    const invite = plan ? invites.find((i) => i.id === plan.invite_id) : null
-    return invite ? prospects.find((p) => p.id === invite.info_id)?.prospect_name || '—' : '—'
-  }
-
-  if (isEditing) {
-    return (
-      <tr className="border-b dark:border-gray-700 bg-blue-50 dark:bg-blue-900/20">
-        <td className="px-4 py-3">
-          <select
-            value={getFieldValue('plan_id', '')}
-            onChange={(e) => onFieldChange('plan_id', e.target.value)}
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          >
-            <option value="">Select Plan *</option>
-            {plans.map((p) => {
-              const inv = invites.find((i) => i.id === p.invite_id)
-              const prospect = prospects.find((pr) => pr.id === inv?.info_id)
-              return (
-                <option key={p.id} value={p.id}>
-                  {prospect?.prospect_name}
-                </option>
-              )
-            })}
-          </select>
-        </td>
-        <td className="px-4 py-3">
-          <input
-            type="date"
-            value={getFieldValue('closing_date', defaultClosingDate || '')}
-            onChange={(e) => onFieldChange('closing_date', e.target.value || null)}
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          />
-        </td>
-        <td className="px-4 py-3">
-          <select
-            value={getFieldValue('status', '')}
-            onChange={(e) => onFieldChange('status', e.target.value)}
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          >
-            <option value="">Select Status *</option>
-            <option value="done">Done</option>
-            <option value="pending">Pending</option>
-          </select>
-        </td>
-        <td className="px-4 py-3">
-          <input
-            type="text"
-            value={getFieldValue('remarks', '')}
-            onChange={(e) => onFieldChange('remarks', e.target.value || null)}
-            placeholder="Remarks"
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          />
-        </td>
-        <td className="px-4 py-3 text-center">
-          <div className="flex items-center justify-center gap-2">
-            <button
-              onClick={onSave}
-              className="p-1 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 rounded"
-              title="Save"
-            >
-              <Check size={16} />
-            </button>
-            <button
-              onClick={onCancel}
-              className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
-              title="Cancel"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        </td>
-      </tr>
-    )
-  }
-
-  return (
-    <tr className="border-b dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800">
-      <td className="px-4 py-3 text-sm">{getProspectName()}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('closing_date', closing.closing_date) || '—'}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('status', closing.status)}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('remarks', closing.remarks) || '—'}</td>
-      <td className="px-4 py-3 text-center">
-        <div className="flex items-center justify-center gap-2">
-          <button
-            onClick={onEdit}
-            className="p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded"
-            title="Edit"
-          >
-            <Edit2 size={16} />
-          </button>
-          <button
-            onClick={onDelete}
-            className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
-            title="Delete"
-          >
-            <Trash2 size={16} />
-          </button>
-        </div>
-      </td>
-    </tr>
-  )
-}
-
-interface FGInviteTableRowProps {
-  fgInvite: FGInvite
-  closings: Closing[]
-  plans: Plan[]
-  invites: Invite[]
-  prospects: Info[]
-  isEditing: boolean
-  defaultMeetingDate?: string
-  getFieldValue: (field: string, fallback?: any) => any
-  onEdit: () => void
-  onCancel: () => void
-  onSave: () => void
-  onFieldChange: (field: string, value: any) => void
-  onDelete: () => void
-}
-
-const FGInviteTableRow = ({ fgInvite, closings, plans, invites, prospects, isEditing, defaultMeetingDate, getFieldValue, onEdit, onCancel, onSave, onFieldChange, onDelete }: FGInviteTableRowProps) => {
-  const getProspectName = () => {
-    const pendingClosingId = getFieldValue('closing_id', null)
-    const closingId = pendingClosingId || fgInvite.closing_id
-    const closing = closings.find((c) => c.id === closingId)
-    const plan = closing ? plans.find((p) => p.id === closing.plan_id) : null
-    const invite = plan ? invites.find((i) => i.id === plan.invite_id) : null
-    return invite ? prospects.find((p) => p.id === invite.info_id)?.prospect_name || '—' : '—'
-  }
-
-  if (isEditing) {
-    return (
-      <tr className="border-b dark:border-gray-700 bg-blue-50 dark:bg-blue-900/20">
-        <td className="px-4 py-3">
-          <select
-            value={getFieldValue('closing_id', '')}
-            onChange={(e) => onFieldChange('closing_id', e.target.value)}
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          >
-            <option value="">Select Closing *</option>
-            {closings.map((c) => {
-              const p = plans.find((pl) => pl.id === c.plan_id)
-              const inv = invites.find((i) => i.id === p?.invite_id)
-              const prospect = prospects.find((pr) => pr.id === inv?.info_id)
-              return (
-                <option key={c.id} value={c.id}>
-                  {prospect?.prospect_name}
-                </option>
-              )
-            })}
-          </select>
-        </td>
-        <td className="px-4 py-3">
-          <select
-            value={getFieldValue('mode', 'virtual')}
-            onChange={(e) => onFieldChange('mode', e.target.value)}
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          >
-            <option value="virtual">Virtual</option>
-            <option value="physical">Physical</option>
-          </select>
-        </td>
-        <td className="px-4 py-3">
-          <input
-            type="date"
-            value={getFieldValue('meeting_date', fgInvite.meeting_date || defaultMeetingDate || '')}
-            onChange={(e) => onFieldChange('meeting_date', e.target.value || null)}
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          />
-        </td>
-        <td className="px-4 py-3">
-          <input
-            type="time"
-            value={fromApiTime(getFieldValue('meeting_time', ''))}
-            onChange={(e) => onFieldChange('meeting_time', toApiTime(e.target.value))}
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          />
-        </td>
-        <td className="px-4 py-3">
-          <input
-            type="text"
-            value={getFieldValue('status', '')}
-            onChange={(e) => onFieldChange('status', e.target.value)}
-            placeholder="Status *"
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          />
-        </td>
-        <td className="px-4 py-3">
-          <input
-            type="text"
-            value={getFieldValue('remarks', '')}
-            onChange={(e) => onFieldChange('remarks', e.target.value || null)}
-            placeholder="Remarks"
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          />
-        </td>
-        <td className="px-4 py-3 text-center">
-          <div className="flex items-center justify-center gap-2">
-            <button
-              onClick={onSave}
-              className="p-1 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 rounded"
-              title="Save"
-            >
-              <Check size={16} />
-            </button>
-            <button
-              onClick={onCancel}
-              className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
-              title="Cancel"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        </td>
-      </tr>
-    )
-  }
-
-  return (
-    <tr className="border-b dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800">
-      <td className="px-4 py-3 text-sm">{getProspectName()}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('mode', fgInvite.mode) || '—'}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('meeting_date', fgInvite.meeting_date) || '—'}</td>
-      <td className="px-4 py-3 text-sm">{fromApiTime(getFieldValue('meeting_time', fgInvite.meeting_time) || '') || '—'}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('status', fgInvite.status)}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('remarks', fgInvite.remarks) || '—'}</td>
-      <td className="px-4 py-3 text-center">
-        <div className="flex items-center justify-center gap-2">
-          <button
-            onClick={onEdit}
-            className="p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded"
-            title="Edit"
-          >
-            <Edit2 size={16} />
-          </button>
-          <button
-            onClick={onDelete}
-            className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
-            title="Delete"
-          >
-            <Trash2 size={16} />
-          </button>
-        </div>
-      </td>
-    </tr>
-  )
-}
-
-interface FeelGoodTableRowProps {
-  feelGood: FeelGood
-  fgInvites: FGInvite[]
-  closings: Closing[]
-  plans: Plan[]
-  invites: Invite[]
-  prospects: Info[]
-  isEditing: boolean
-  getFieldValue: (field: string, fallback?: any) => any
-  onEdit: () => void
-  onCancel: () => void
-  onSave: () => void
-  onFieldChange: (field: string, value: any) => void
-  onDelete: () => void
-}
-
-const FeelGoodTableRow = ({ feelGood, fgInvites, closings, plans, invites, prospects, isEditing, getFieldValue, onEdit, onCancel, onSave, onFieldChange, onDelete }: FeelGoodTableRowProps) => {
-  if (isEditing) {
-    return (
-      <tr className="border-b dark:border-gray-700 bg-blue-50 dark:bg-blue-900/20">
-        <td className="px-4 py-3">
-          <select
-            value={getFieldValue('fg_invite_id', '')}
-            onChange={(e) => onFieldChange('fg_invite_id', e.target.value)}
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          >
-            <option value="">Select FG Invite *</option>
-            {fgInvites.map((f) => {
-              const c = closings.find((cl) => cl.id === f.closing_id)
-              const p = plans.find((pl) => pl.id === c?.plan_id)
-              const inv = invites.find((i) => i.id === p?.invite_id)
-              const prospect = prospects.find((pr) => pr.id === inv?.info_id)
-              return (
-                <option key={f.id} value={f.id}>
-                  {prospect?.prospect_name}
-                </option>
-              )
-            })}
-          </select>
-        </td>
-        <td className="px-4 py-3">
-          <input
-            type="text"
-            value={getFieldValue('ul1', '')}
-            onChange={(e) => onFieldChange('ul1', e.target.value)}
-            placeholder="UL1 *"
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          />
-        </td>
-        <td className="px-4 py-3">
-          <input
-            type="text"
-            value={getFieldValue('ul2', '')}
-            onChange={(e) => onFieldChange('ul2', e.target.value)}
-            placeholder="UL2 *"
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          />
-        </td>
-        <td className="px-4 py-3">
-          <input
-            type="text"
-            value={getFieldValue('status', '')}
-            onChange={(e) => onFieldChange('status', e.target.value)}
-            placeholder="Status *"
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          />
-        </td>
-        <td className="px-4 py-3">
-          <input
-            type="text"
-            value={getFieldValue('remarks', '')}
-            onChange={(e) => onFieldChange('remarks', e.target.value || null)}
-            placeholder="Remarks"
-            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
-          />
-        </td>
-        <td className="px-4 py-3 text-center">
-          <div className="flex items-center justify-center gap-2">
-            <button
-              onClick={onSave}
-              className="p-1 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 rounded"
-              title="Save"
-            >
-              <Check size={16} />
-            </button>
-            <button
-              onClick={onCancel}
-              className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
-              title="Cancel"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        </td>
-      </tr>
-    )
-  }
-
-  const getProspectName = () => {
-    const pendingFgInviteId = getFieldValue('fg_invite_id', null)
-    const fgInviteId = pendingFgInviteId || feelGood.fg_invite_id
-    const fg = fgInvites.find((f) => f.id === fgInviteId)
-    const closing = fg ? closings.find((c) => c.id === fg.closing_id) : null
-    const plan = closing ? plans.find((p) => p.id === closing.plan_id) : null
-    const invite = plan ? invites.find((i) => i.id === plan.invite_id) : null
-    return invite ? prospects.find((p) => p.id === invite.info_id)?.prospect_name || '—' : '—'
-  }
-
-  return (
-    <tr className="border-b dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800">
-      <td className="px-4 py-3 text-sm">{getProspectName()}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('ul1', feelGood.ul1)}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('ul2', feelGood.ul2)}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('status', feelGood.status)}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('remarks', feelGood.remarks) || '—'}</td>
       <td className="px-4 py-3 text-center">
         <div className="flex items-center justify-center gap-2">
           <button

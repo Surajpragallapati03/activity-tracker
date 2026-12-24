@@ -5,8 +5,9 @@ import { DashboardLayout } from '../layouts/DashboardLayout'
 import api from '../services/api'
 import { getErrorMessage } from '../services/errors'
 import type { User, Info, Plan, Invite } from '../types/auth'
-import { ChevronDown, Loader2, ChevronLeft, ChevronRight, Edit2 } from 'lucide-react'
+import { ChevronDown, Loader2, ChevronLeft, ChevronRight, Edit2, Copy, Share2 } from 'lucide-react'
 import { EditPlanModal } from '../components/EditPlanModal'
+import { useTelegramPipelineMessage } from '../hooks/useTelegramPipelineMessage'
 
 interface ListResponse {
   data: Plan[]
@@ -470,6 +471,88 @@ export const PipelineUpdates = () => {
     return owner.id === currentUser.id || downlines.has(owner.id)
   }
 
+  // BR-11: Telegram pipeline sharing, reusing the page's own filtered data
+  // and the existing message formatter/hook (format unchanged).
+  const dedupeById = (plans: Plan[]): Plan[] => {
+    const seen = new Map<string, Plan>()
+    plans.forEach((p) => {
+      if (!seen.has(p.id)) seen.set(p.id, p)
+    })
+    return Array.from(seen.values())
+  }
+
+  const toPipelineDetails = (plans: Plan[]) =>
+    dedupeById(plans).map((p, idx) => {
+      const invite = allInvites?.find((i) => i.id === p.invite_id)
+      const info = allInfos?.find((i) => i.id === invite?.info_id)
+      const owner = allUsers?.find((u) => u.ir_id === p.ir_id)
+      return {
+        sl_no: idx + 1,
+        ir_name: owner?.name || p.ir_id,
+        prospect_name: info?.prospect_name || 'NA',
+        expected_uvs: p.expected_uvs || 0,
+        remarks: p.remarks || '',
+      }
+    })
+
+  // Team mode: a Plan matches if it belongs to ANY selected vertical's
+  // hierarchy. Filtering the single fetched list this way (rather than
+  // concatenating each vertical's independently-filtered list) means a Plan
+  // shared by overlapping verticals is kept exactly once.
+  const hierarchyUnion = useMemo(() => {
+    const union = new Set<string>()
+    selectedVerticals.forEach((v) => {
+      const h = allTeamHierarchies.get(v)
+      if (h) h.forEach((ir) => union.add(ir))
+    })
+    return union
+  }, [selectedVerticals, allTeamHierarchies])
+
+  const isTelegramReady =
+    mode === 'individual' ? !!selectedOwner && !isLoading : selectedVerticals.length > 0 && !isTeamLoading
+
+  const pipelineMessageData = useMemo(() => {
+    if (!isTelegramReady) return null
+    if (mode === 'individual') {
+      return {
+        sureshot: toPipelineDetails(sureshottData.plans),
+        strong: toPipelineDetails(strongData.plans),
+        tentative: toPipelineDetails(tentativeData.plans),
+      }
+    }
+    return {
+      sureshot: toPipelineDetails((teamSureshottPlans?.data || []).filter((p) => hierarchyUnion.has(p.ir_id))),
+      strong: toPipelineDetails((teamStrongPlans?.data || []).filter((p) => hierarchyUnion.has(p.ir_id))),
+      tentative: toPipelineDetails((teamTentativePlans?.data || []).filter((p) => hierarchyUnion.has(p.ir_id))),
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    isTelegramReady,
+    mode,
+    sureshottData.plans,
+    strongData.plans,
+    tentativeData.plans,
+    teamSureshottPlans,
+    teamStrongPlans,
+    teamTentativePlans,
+    hierarchyUnion,
+    allInvites,
+    allInfos,
+    allUsers,
+  ])
+
+  const telegramMessage = useTelegramPipelineMessage(pipelineMessageData)
+
+  const handleCopyMessage = (message: string) => {
+    navigator.clipboard.writeText(message)
+  }
+
+  const handleShareToTelegram = (message: string) => {
+    const encodedMessage = encodeURIComponent(message)
+    const url = `https://t.me/share/url?url=&text=${encodedMessage}`
+    window.open(url, '_blank')
+  }
+
   return (
     <DashboardLayout>
       <div className="space-y-6">
@@ -861,6 +944,31 @@ export const PipelineUpdates = () => {
             </>
           )}
         </div>
+
+        {isTelegramReady && telegramMessage && (
+          <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 p-6">
+            <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Telegram Preview</h3>
+            <div className="bg-slate-50 dark:bg-slate-800 rounded-lg p-4 mb-4 max-h-96 overflow-y-auto whitespace-pre-wrap break-words font-mono text-sm text-slate-900 dark:text-white">
+              {telegramMessage}
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => handleCopyMessage(telegramMessage)}
+                disabled={!isTelegramReady}
+                className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Copy size={16} /> Copy Message
+              </button>
+              <button
+                onClick={() => handleShareToTelegram(telegramMessage)}
+                disabled={!isTelegramReady}
+                className="flex-1 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Share2 size={16} /> Send to Telegram
+              </button>
+            </div>
+          </div>
+        )}
 
         {editingPlan && (
           <EditPlanModal
