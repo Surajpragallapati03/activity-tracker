@@ -14,11 +14,11 @@ type Plan struct {
 	UL2            string    `json:"ul2"`
 	QuotedAmount   string    `json:"quoted_amount"`
 	ExpectedUVs    float64   `json:"expected_uvs"`
-	Status         *string   `json:"status"`
 	Remarks        *string   `json:"remarks"`
 	PipelineStatus string    `json:"pipeline_status"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
+	OwnerName      *string   `json:"owner_name,omitempty"`
 }
 
 type CreatePlanRequest struct {
@@ -28,7 +28,6 @@ type CreatePlanRequest struct {
 	UL2            string  `json:"ul2" binding:"required"`
 	QuotedAmount   string  `json:"quoted_amount" binding:"required"`
 	ExpectedUVs    float64 `json:"expected_uvs" binding:"required"`
-	Status         *string `json:"status"`
 	Remarks        *string `json:"remarks"`
 	PipelineStatus string  `json:"pipeline_status"`
 }
@@ -38,19 +37,22 @@ type UpdatePlanRequest struct {
 	UL2            *string `json:"ul2"`
 	QuotedAmount   *string `json:"quoted_amount"`
 	ExpectedUVs    *float64 `json:"expected_uvs"`
-	Status         *string `json:"status"`
 	Remarks        *string `json:"remarks"`
 	PipelineStatus *string `json:"pipeline_status"`
 }
 
 type ListPlansQuery struct {
-	Page           int    `form:"page"`
-	Limit          int    `form:"limit"`
-	InviteID       string `form:"invite_id"`
-	IRID           string `form:"ir_id"`
-	PipelineStatus string `form:"pipeline_status"`
-	StartDate      string `form:"start_date"`
-	EndDate        string `form:"end_date"`
+	Page           int      `form:"page"`
+	Limit          int      `form:"limit"`
+	InviteID       string   `form:"invite_id"`
+	IRID           string   `form:"ir_id"`
+	PipelineStatus string   `form:"pipeline_status"`
+	StartDate      string   `form:"start_date"`
+	EndDate        string   `form:"end_date"`
+	// AccessibleIRIDs is set by the handler (never bound from the query
+	// string) after an authorization check, to scope non-admin results in
+	// SQL before COUNT/pagination. nil means unrestricted (admin).
+	AccessibleIRIDs []string `form:"-"`
 }
 
 type ListPlansResponse struct {
@@ -68,12 +70,10 @@ type CreatePlanWithDKDRequest struct {
 	Mode           *string `json:"mode"`
 	MeetingDate    *string `json:"meeting_date"`
 	MeetingTime    *string `json:"meeting_time"`
-	InviteStatus   string  `json:"invite_status"`
 	UL1            string  `json:"ul1" binding:"required"`
 	UL2            string  `json:"ul2" binding:"required"`
 	QuotedAmount   string  `json:"quoted_amount" binding:"required"`
 	ExpectedUVs    float64 `json:"expected_uvs" binding:"required"`
-	Status         *string `json:"status"`
 	Remarks        *string `json:"remarks"`
 	PipelineStatus string  `json:"pipeline_status"`
 }

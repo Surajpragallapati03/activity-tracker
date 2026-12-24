@@ -207,8 +207,8 @@ func (h *InviteHandler) ListInvites(c *gin.Context) {
 	if query.Limit == 0 {
 		query.Limit = 10
 	}
-	if query.Limit > 100 {
-		query.Limit = 100
+	if query.Limit > models.MaxListLimit {
+		query.Limit = models.MaxListLimit
 	}
 
 	user := middleware.GetUser(c)
@@ -219,36 +219,21 @@ func (h *InviteHandler) ListInvites(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 			return
 		}
+	} else {
+		// No explicit filter: scope to accessible IRs in SQL so Total/
+		// pagination are correct (nil for admin = unrestricted).
+		accessibleIRs, err := h.authz.GetAccessibleIRIDs(c.Request.Context(), user)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "authorization check failed"})
+			return
+		}
+		query.AccessibleIRIDs = accessibleIRs
 	}
 
 	resp, err := h.service.ListInvites(c.Request.Context(), &query)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
-	}
-
-	// If no ir_id filter, apply authorization filtering
-	if query.IRID == "" {
-		accessibleIRs, err := h.authz.GetAccessibleIRIDs(c.Request.Context(), user)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "authorization check failed"})
-			return
-		}
-
-		// Filter results based on accessible IRs (only for non-admin)
-		if accessibleIRs != nil {
-			filtered := []models.InviteResponse{}
-			accessibleMap := make(map[string]bool)
-			for _, ir := range accessibleIRs {
-				accessibleMap[ir] = true
-			}
-			for _, invite := range resp.Data {
-				if accessibleMap[invite.IRID] {
-					filtered = append(filtered, invite)
-				}
-			}
-			resp.Data = filtered
-		}
 	}
 
 	c.JSON(http.StatusOK, resp)

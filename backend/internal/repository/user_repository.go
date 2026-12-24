@@ -4,12 +4,29 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/models"
+	"github.com/Surajpragallapati03/activity-tracker/backend/internal/utils"
 )
+
+// normalizeIRID and normalizeEmail are the single choke point for IR ID /
+// email case-insensitivity: IR ID is always stored/compared uppercase,
+// email always lowercase, both trimmed. Applying this here (not at each
+// call site) means every current and future caller of Create/Update/
+// GetByIRID/GetByEmail/List gets consistent behavior automatically.
+// normalizeIRID delegates to utils.NormalizeIRID, the canonical
+// implementation shared with the services/handlers packages.
+func normalizeIRID(irID string) string {
+	return utils.NormalizeIRID(irID)
+}
+
+func normalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
 
 type UserRepository struct {
 	db *pgxpool.Pool
@@ -20,6 +37,9 @@ func NewUserRepository(db *pgxpool.Pool) *UserRepository {
 }
 
 func (r *UserRepository) Create(ctx context.Context, user *models.User) error {
+	user.IRID = normalizeIRID(user.IRID)
+	user.Email = normalizeEmail(user.Email)
+
 	query := `
 		INSERT INTO users (ir_id, name, email, phone, role, upline_id, status, password_hash, plans_shown, drs_hit)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -85,7 +105,7 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*models.
 	`
 
 	user := &models.User{}
-	err := r.db.QueryRow(ctx, query, email).Scan(
+	err := r.db.QueryRow(ctx, query, normalizeEmail(email)).Scan(
 		&user.ID,
 		&user.IRID,
 		&user.Name,
@@ -120,7 +140,7 @@ func (r *UserRepository) GetByIRID(ctx context.Context, irID string) (*models.Us
 	`
 
 	user := &models.User{}
-	err := r.db.QueryRow(ctx, query, irID).Scan(
+	err := r.db.QueryRow(ctx, query, normalizeIRID(irID)).Scan(
 		&user.ID,
 		&user.IRID,
 		&user.Name,
@@ -148,6 +168,10 @@ func (r *UserRepository) GetByIRID(ctx context.Context, irID string) (*models.Us
 }
 
 func (r *UserRepository) Update(ctx context.Context, id uuid.UUID, updates *models.UpdateUserRequest) error {
+	if updates.Email != "" {
+		updates.Email = normalizeEmail(updates.Email)
+	}
+
 	query := `
 		UPDATE users
 		SET name = COALESCE($1, name),
@@ -265,7 +289,7 @@ func (r *UserRepository) List(ctx context.Context, query *models.ListUsersQuery)
 			whereClause = "WHERE"
 		}
 		whereClause += fmt.Sprintf(" ir_id = $%d", argNum)
-		args = append(args, query.IRID)
+		args = append(args, normalizeIRID(query.IRID))
 		argNum++
 	}
 
@@ -277,6 +301,28 @@ func (r *UserRepository) List(ctx context.Context, query *models.ListUsersQuery)
 		}
 		whereClause += fmt.Sprintf(" status = $%d", argNum)
 		args = append(args, query.Status)
+		argNum++
+	}
+
+	if query.HierarchyRootID != "" {
+		if whereClause != "" {
+			whereClause += " AND"
+		} else {
+			whereClause = "WHERE"
+		}
+		// Selected person + every descendant at any depth (BR-07). UNION (not
+		// UNION ALL) de-duplicates and terminates even if the hierarchy ever
+		// contains a cycle. Applied here so it composes with search/status
+		// and is in effect before LIMIT/OFFSET, keeping totals/pages correct.
+		whereClause += fmt.Sprintf(` id IN (
+			WITH RECURSIVE subtree AS (
+				SELECT id FROM users WHERE id = $%d
+				UNION
+				SELECT u.id FROM users u JOIN subtree s ON u.upline_id = s.id
+			)
+			SELECT id FROM subtree
+		)`, argNum)
+		args = append(args, query.HierarchyRootID)
 		argNum++
 	}
 

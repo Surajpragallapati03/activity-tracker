@@ -23,7 +23,7 @@ export const LoginPage = () => {
       const response = await fetch(`${API_BASE_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ir_id: irId, password }),
+        body: JSON.stringify({ ir_id: irId.trim().toUpperCase(), password }),
       })
 
       if (!response.ok) {
@@ -55,7 +55,7 @@ export const LoginPage = () => {
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-blue-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 px-4 sm:px-6 lg:px-8">
-      <div className="w-full max-w-md">
+      <div className="w-full max-w-[380px]">
         <div className="bg-white dark:bg-slate-900 rounded-xl shadow-lg p-8 sm:p-10 space-y-8">
           <div className="text-center space-y-2">
             <h1 className="text-4xl font-bold text-slate-900 dark:text-white">Activity Tracker</h1>

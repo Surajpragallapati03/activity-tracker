@@ -1,12 +1,14 @@
-import { useState, useMemo, useRef, useEffect } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../hooks/useAuth'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import api from '../services/api'
 import { getErrorMessage } from '../services/errors'
 import type { User, Info } from '../types/auth'
-import { Plus, Edit2, Trash2, Search, ChevronLeft, ChevronRight, Loader2, AlertCircle, Eye, ChevronDown } from 'lucide-react'
+import { INFO_STATUS_LABELS, INFO_STATUS_OPTIONS, defaultInfoStatusForResponse } from '../types/auth'
+import { Plus, Edit2, Trash2, Search, ChevronLeft, ChevronRight, Loader2, AlertCircle, Eye } from 'lucide-react'
 import { DateFilter } from '../components/DateFilter'
+import { OwnerPicker } from '../components/OwnerPicker'
 import { getDateRangeForPreset, type DatePreset } from '../utils/dates'
 
 interface ListResponse {
@@ -29,12 +31,11 @@ export const Infos = () => {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [selectedOwnerIrId, setSelectedOwnerIrId] = useState<string | 'all'>('all')
-  const [ownerSearchInput, setOwnerSearchInput] = useState('')
-  const [showOwnerDropdown, setShowOwnerDropdown] = useState(false)
   const [datePreset, setDatePreset] = useState<DatePreset>('all')
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
   const [selectedResponse, setSelectedResponse] = useState<string>('all')
+  const [selectedStatus, setSelectedStatus] = useState<string>('all')
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [editingInfo, setEditingInfo] = useState<Info | null>(null)
   const [viewingInfo, setViewingInfo] = useState<Info | null>(null)
@@ -44,20 +45,6 @@ export const Infos = () => {
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
   const limit = 20
-  const ownerDropdownRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (ownerDropdownRef.current && !ownerDropdownRef.current.contains(event.target as Node)) {
-        setShowOwnerDropdown(false)
-      }
-    }
-
-    if (showOwnerDropdown) {
-      document.addEventListener('mousedown', handleClickOutside)
-      return () => document.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [showOwnerDropdown])
 
   const dateRange = useMemo(() => {
     const range = getDateRangeForPreset(datePreset)
@@ -68,7 +55,7 @@ export const Infos = () => {
   }, [datePreset, customStartDate, customEndDate])
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['infos', page, search, selectedOwnerIrId, datePreset, customStartDate, customEndDate, selectedResponse],
+    queryKey: ['infos', page, search, selectedOwnerIrId, datePreset, customStartDate, customEndDate, selectedResponse, selectedStatus],
     queryFn: async () => {
       const params: any = { page, limit, search: search || undefined }
       if (selectedOwnerIrId !== 'all') {
@@ -80,6 +67,9 @@ export const Infos = () => {
       }
       if (selectedResponse !== 'all') {
         params.response = selectedResponse
+      }
+      if (selectedStatus !== 'all') {
+        params.status = selectedStatus
       }
       const res = await api.get<ListResponse>('/infos', { params })
       return res.data
@@ -169,23 +159,9 @@ export const Infos = () => {
     return allUsers.filter((u) => u.id === currentUser.id || isDownline(u))
   }, [allUsers, currentUser])
 
-  const filteredOwners = useMemo(() => {
-    if (!ownerSearchInput) return getOwnersForActivitySelector
-    return getOwnersForActivitySelector.filter(
-      (u) => u.name.toLowerCase().includes(ownerSearchInput.toLowerCase()) || u.ir_id.includes(ownerSearchInput)
-    )
-  }, [getOwnersForActivitySelector, ownerSearchInput])
-
-  const selectedOwner = useMemo(() => {
-    if (selectedOwnerIrId === 'all') return null
-    return getOwnersForActivitySelector.find((u) => u.ir_id === selectedOwnerIrId)
-  }, [selectedOwnerIrId, getOwnersForActivitySelector])
-
-  const handleOwnerSelect = (irId: string | 'all') => {
+  const handleOwnerSelect = (irId: string) => {
     setSelectedOwnerIrId(irId)
     setPage(1)
-    setShowOwnerDropdown(false)
-    setOwnerSearchInput('')
   }
 
   const canCreateInfo = !!currentUser
@@ -226,6 +202,11 @@ export const Infos = () => {
     setPage(1)
   }
 
+  const handleStatusChange = (value: string) => {
+    setSelectedStatus(value)
+    setPage(1)
+  }
+
   return (
     <DashboardLayout>
       <div className="space-y-6">
@@ -249,52 +230,14 @@ export const Infos = () => {
           <div className="card-content border-b border-slate-200 dark:border-slate-700 space-y-4">
             <div>
               <label className="label text-sm">Activity Owner</label>
-              <div className="relative" ref={ownerDropdownRef}>
-                <button
-                  onClick={() => setShowOwnerDropdown(!showOwnerDropdown)}
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-left flex items-center justify-between bg-white dark:bg-slate-900 hover:bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <span className="text-slate-900 dark:text-white">
-                    {selectedOwnerIrId === 'all' ? 'All' : selectedOwner ? `${selectedOwner.name} (${selectedOwner.ir_id})` : 'Select owner'}
-                  </span>
-                  <ChevronDown size={18} className="text-slate-400" />
-                </button>
-
-                {showOwnerDropdown && (
-                  <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto">
-                    <div className="sticky top-0 bg-white dark:bg-slate-900 p-2 border-b border-slate-200 dark:border-slate-700">
-                      <input
-                        type="text"
-                        placeholder="Search by name or IR ID..."
-                        value={ownerSearchInput}
-                        onChange={(e) => setOwnerSearchInput(e.target.value)}
-                        className="input text-sm py-1"
-                      />
-                    </div>
-                    {currentUser?.role === 'admin' && (
-                      <button
-                        onClick={() => handleOwnerSelect('all')}
-                        className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 ${selectedOwnerIrId === 'all' ? 'bg-blue-50 text-blue-600 font-medium' : 'text-slate-900 dark:text-white'}`}
-                      >
-                        All
-                      </button>
-                    )}
-                    {filteredOwners.map((owner) => (
-                      <button
-                        key={owner.ir_id}
-                        onClick={() => handleOwnerSelect(owner.ir_id)}
-                        className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border-t border-slate-100 ${selectedOwnerIrId === owner.ir_id ? 'bg-blue-50 text-blue-600 font-medium' : 'text-slate-900 dark:text-white'}`}
-                      >
-                        <div className="font-medium">{owner.name}</div>
-                        <div className="text-xs text-slate-500 dark:text-slate-500">{owner.ir_id}</div>
-                      </button>
-                    ))}
-                    {filteredOwners.length === 0 && (
-                      <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-500 text-center">No owners found</div>
-                    )}
-                  </div>
-                )}
-              </div>
+              <OwnerPicker
+                value={selectedOwnerIrId}
+                onChange={handleOwnerSelect}
+                options={getOwnersForActivitySelector}
+                label="Activity Owner"
+                allOption={{ value: 'all', label: 'All' }}
+                placeholder="Select owner"
+              />
             </div>
 
             <div className="border-t border-slate-200 dark:border-slate-700 pt-4 mb-4">
@@ -317,20 +260,37 @@ export const Infos = () => {
               />
             </div>
 
-            <div className="border-t border-slate-200 dark:border-slate-700 pt-4">
-              <label className="label text-sm">Response</label>
-              <select
-                value={selectedResponse}
-                onChange={(e) => handleResponseChange(e.target.value)}
-                className="input"
-              >
-                <option value="all">All</option>
-                <option value="A">A</option>
-                <option value="AB">AB</option>
-                <option value="B">B</option>
-                <option value="BC">BC</option>
-                <option value="C">C</option>
-              </select>
+            <div className="border-t border-slate-200 dark:border-slate-700 pt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="label text-sm">Response</label>
+                <select
+                  value={selectedResponse}
+                  onChange={(e) => handleResponseChange(e.target.value)}
+                  className="input"
+                >
+                  <option value="all">All</option>
+                  <option value="A">A</option>
+                  <option value="AB">AB</option>
+                  <option value="B">B</option>
+                  <option value="BC">BC</option>
+                  <option value="C">C</option>
+                </select>
+              </div>
+              <div>
+                <label className="label text-sm">Status</label>
+                <select
+                  value={selectedStatus}
+                  onChange={(e) => handleStatusChange(e.target.value)}
+                  className="input"
+                >
+                  <option value="all">All statuses</option>
+                  {INFO_STATUS_OPTIONS.map((s) => (
+                    <option key={s} value={s}>
+                      {INFO_STATUS_LABELS[s]}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="flex gap-2">
@@ -363,7 +323,7 @@ export const Infos = () => {
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full">
+                <table className="w-full data-table">
                   <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Prospect Name</th>
@@ -377,12 +337,17 @@ export const Infos = () => {
                   <tbody className="divide-y divide-slate-200">
                     {visibleInfos.map((info) => (
                       <tr key={info.id} className="hover:bg-slate-50 dark:bg-slate-800">
-                        <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{info.prospect_name}</td>
-                        <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{info.phone || 'NA'}</td>
-                        <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{info.response || 'NA'}</td>
-                        <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{info.status || 'NA'}</td>
-                        <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{info.ir_id}</td>
-                        <td className="px-6 py-4 text-right">
+                        <td data-label="Prospect Name" className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{info.prospect_name}</td>
+                        <td data-label="Phone" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{info.phone || 'NA'}</td>
+                        <td data-label="Response" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{info.response || 'NA'}</td>
+                        <td data-label="Status" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{(info.status && INFO_STATUS_LABELS[info.status]) || info.status || 'NA'}</td>
+                        <td data-label="IR ID" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
+                          <span className="owner-stack">
+                            <span className="block font-medium text-slate-900 dark:text-white">{info.ir_id}</span>
+                            {info.owner_name && <span className="block text-xs text-slate-500 dark:text-slate-400">{info.owner_name}</span>}
+                          </span>
+                        </td>
+                        <td data-label="Actions" className="px-6 py-4 text-right">
                           <div className="flex justify-end gap-2">
                             <button
                               onClick={() => setViewingInfo(info)}
@@ -504,8 +469,8 @@ interface ViewInfoModalProps {
 
 const ViewInfoModal = ({ info, onClose }: ViewInfoModalProps) => {
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Info Details</h3>
         </div>
@@ -524,7 +489,7 @@ const ViewInfoModal = ({ info, onClose }: ViewInfoModalProps) => {
           </div>
           <div>
             <label className="label">Status</label>
-            <p className="text-slate-700 dark:text-slate-300">{info.status || 'NA'}</p>
+            <p className="text-slate-700 dark:text-slate-300">{(info.status && INFO_STATUS_LABELS[info.status]) || info.status || 'NA'}</p>
           </div>
           <div>
             <label className="label">Remarks</label>
@@ -532,7 +497,7 @@ const ViewInfoModal = ({ info, onClose }: ViewInfoModalProps) => {
           </div>
           <div>
             <label className="label">IR ID</label>
-            <p className="text-slate-700 dark:text-slate-300">{info.ir_id}</p>
+            <p className="text-slate-700 dark:text-slate-300">{info.ir_id}{info.owner_name ? ` — ${info.owner_name}` : ''}</p>
           </div>
           {info.created_at && (
             <div>
@@ -590,8 +555,8 @@ const CreateInfoModal = ({ onClose, onSubmit, isLoading, error, users, currentUs
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Create Info</h3>
         </div>
@@ -623,7 +588,10 @@ const CreateInfoModal = ({ onClose, onSubmit, isLoading, error, users, currentUs
               <label className="label">Response</label>
               <select
                 value={form.response}
-                onChange={(e) => setForm({ ...form, response: e.target.value })}
+                onChange={(e) => {
+                  const response = e.target.value
+                  setForm({ ...form, response, status: defaultInfoStatusForResponse(response) })
+                }}
                 className="input"
               >
                 <option value="">Select response</option>
@@ -636,13 +604,18 @@ const CreateInfoModal = ({ onClose, onSubmit, isLoading, error, users, currentUs
             </div>
             <div>
               <label className="label">Status</label>
-              <input
-                type="text"
+              <select
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value })}
                 className="input"
-                placeholder="Status"
-              />
+              >
+                <option value="">Select status</option>
+                {INFO_STATUS_OPTIONS.map((s) => (
+                  <option key={s} value={s}>
+                    {INFO_STATUS_LABELS[s]}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="label">Remarks</label>
@@ -656,26 +629,20 @@ const CreateInfoModal = ({ onClose, onSubmit, isLoading, error, users, currentUs
             </div>
             <div>
               <label className="label">IR ID *</label>
-              <select
-                required
+              <OwnerPicker
                 value={form.ir_id}
-                onChange={(e) => setForm({ ...form, ir_id: e.target.value })}
-                className="input"
-              >
-                <option value="">Select IR</option>
-                {users?.map((u) => (
-                  <option key={u.id} value={u.ir_id}>
-                    {u.name} ({u.ir_id})
-                  </option>
-                ))}
-              </select>
+                onChange={(ir_id) => setForm({ ...form, ir_id })}
+                options={users}
+                label="IR ID"
+                placeholder="Select IR"
+              />
             </div>
           </div>
           <div className="card-footer flex gap-3 justify-end">
             <button type="button" onClick={onClose} className="btn-secondary">
               Cancel
             </button>
-            <button type="submit" disabled={isLoading} className="btn-primary">
+            <button type="submit" disabled={isLoading || !form.ir_id} className="btn-primary">
               {isLoading ? 'Creating...' : 'Create'}
             </button>
           </div>
@@ -710,14 +677,15 @@ const EditInfoModal = ({ info, onClose, onSubmit, isLoading, error, users }: Edi
       ...form,
       phone: form.phone || undefined,
       response: form.response || undefined,
+      status: form.status || undefined,
       remarks: form.remarks || undefined,
     }
     onSubmit(submitData)
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Edit Info</h3>
         </div>
@@ -747,7 +715,10 @@ const EditInfoModal = ({ info, onClose, onSubmit, isLoading, error, users }: Edi
               <label className="label">Response</label>
               <select
                 value={form.response}
-                onChange={(e) => setForm({ ...form, response: e.target.value })}
+                onChange={(e) => {
+                  const response = e.target.value
+                  setForm({ ...form, response, status: defaultInfoStatusForResponse(response) })
+                }}
                 className="input"
               >
                 <option value="">Select response</option>
@@ -760,12 +731,18 @@ const EditInfoModal = ({ info, onClose, onSubmit, isLoading, error, users }: Edi
             </div>
             <div>
               <label className="label">Status</label>
-              <input
-                type="text"
+              <select
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value })}
                 className="input"
-              />
+              >
+                <option value="">Select status</option>
+                {INFO_STATUS_OPTIONS.map((s) => (
+                  <option key={s} value={s}>
+                    {INFO_STATUS_LABELS[s]}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="label">Remarks</label>
@@ -778,18 +755,13 @@ const EditInfoModal = ({ info, onClose, onSubmit, isLoading, error, users }: Edi
             </div>
             <div>
               <label className="label">IR ID</label>
-              <select
+              <OwnerPicker
                 value={form.ir_id}
-                onChange={(e) => setForm({ ...form, ir_id: e.target.value })}
-                className="input"
-              >
-                <option value="">Select IR</option>
-                {users?.map((u) => (
-                  <option key={u.id} value={u.ir_id}>
-                    {u.name} ({u.ir_id})
-                  </option>
-                ))}
-              </select>
+                onChange={(ir_id) => setForm({ ...form, ir_id })}
+                options={users}
+                label="IR ID"
+                placeholder="Select IR"
+              />
             </div>
           </div>
           <div className="card-footer flex gap-3 justify-end">
@@ -816,8 +788,8 @@ interface DeleteConfirmModalProps {
 
 const DeleteConfirmModal = ({ info, onCancel, onConfirm, isLoading, error }: DeleteConfirmModalProps) => {
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-red-600">Delete Info</h3>
         </div>

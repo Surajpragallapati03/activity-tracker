@@ -48,11 +48,12 @@ type UpdateUserRequest struct {
 }
 
 type ListUsersQuery struct {
-	Page   int    `form:"page"`
-	Limit  int    `form:"limit"`
-	Search string `form:"search"`
-	IRID   string `form:"ir_id"`
-	Status string `form:"status"`
+	Page            int    `form:"page"`
+	Limit           int    `form:"limit"`
+	Search          string `form:"search"`
+	IRID            string `form:"ir_id"`
+	Status          string `form:"status"`
+	HierarchyRootID string `form:"hierarchy_root_id"`
 }
 
 type ListUsersResponse struct {

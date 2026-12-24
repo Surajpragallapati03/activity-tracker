@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/models"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/repository"
+	"github.com/Surajpragallapati03/activity-tracker/backend/internal/utils"
 )
 
 type AuthorizationService struct {
@@ -44,7 +45,13 @@ func (s *AuthorizationService) CanDeleteActivity(ctx context.Context, user *mode
 
 // CanAccessActivityForIR is the core authorization check.
 // Admin always has access. User has access to own activities and all downline activities.
+// activityIRID is normalized here (the single choke point for every create/
+// get/update/delete/list-filter call site) so callers never need to worry
+// about comparing a raw request value or a possibly-stale DB value against
+// the always-canonical user.IRID.
 func (s *AuthorizationService) CanAccessActivityForIR(ctx context.Context, user *models.User, activityIRID string) bool {
+	activityIRID = utils.NormalizeIRID(activityIRID)
+
 	if user.Role == "admin" {
 		return true
 	}

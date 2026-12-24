@@ -1,12 +1,15 @@
-import { useState, useMemo, useRef, useEffect } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../hooks/useAuth'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import api from '../services/api'
 import { getErrorMessage } from '../services/errors'
 import type { User, Info, Plan, Invite } from '../types/auth'
-import { ChevronDown, Loader2, ChevronLeft, ChevronRight, Edit2 } from 'lucide-react'
+import { Loader2, ChevronLeft, ChevronRight, Edit2, Copy, Share2 } from 'lucide-react'
 import { EditPlanModal } from '../components/EditPlanModal'
+import { OwnerPicker } from '../components/OwnerPicker'
+import { VerticalPicker } from '../components/VerticalPicker'
+import { useTelegramPipelineMessage } from '../hooks/useTelegramPipelineMessage'
 
 interface ListResponse {
   data: Plan[]
@@ -44,8 +47,6 @@ export const PipelineUpdates = () => {
   const [mode, setMode] = useState<'individual' | 'team'>('individual')
   const [page, setPage] = useState(1)
   const [selectedOwnerIrId, setSelectedOwnerIrId] = useState<string>('')
-  const [ownerSearchInput, setOwnerSearchInput] = useState('')
-  const [showOwnerDropdown, setShowOwnerDropdown] = useState(false)
   const [selectedVerticals, setSelectedVerticals] = useState<string[]>([])
   const [dateRange, setDateRange] = useState<DateRange>('month')
   const [customStartDate, setCustomStartDate] = useState('')
@@ -54,20 +55,6 @@ export const PipelineUpdates = () => {
   const [updateError, setUpdateError] = useState<string | null>(null)
 
   const limit = 20
-  const ownerDropdownRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (ownerDropdownRef.current && !ownerDropdownRef.current.contains(event.target as Node)) {
-        setShowOwnerDropdown(false)
-      }
-    }
-
-    if (showOwnerDropdown) {
-      document.addEventListener('mousedown', handleClickOutside)
-      return () => document.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [showOwnerDropdown])
 
   const getDateRange = () => {
     const now = new Date()
@@ -164,13 +151,6 @@ export const PipelineUpdates = () => {
 
   const accessibleUsers = getOwnersForSelector
 
-  const filteredOwners = useMemo(() => {
-    if (!ownerSearchInput) return getOwnersForSelector
-    return getOwnersForSelector.filter(
-      (u) => u.name.toLowerCase().includes(ownerSearchInput.toLowerCase()) || u.ir_id.includes(ownerSearchInput)
-    )
-  }, [getOwnersForSelector, ownerSearchInput])
-
   const selectedOwner = useMemo(() => {
     if (!selectedOwnerIrId) return null
     return getOwnersForSelector.find((u) => u.ir_id === selectedOwnerIrId)
@@ -179,8 +159,6 @@ export const PipelineUpdates = () => {
   const handleOwnerSelect = (irId: string) => {
     setSelectedOwnerIrId(irId)
     setPage(1)
-    setShowOwnerDropdown(false)
-    setOwnerSearchInput('')
   }
 
   const toggleVertical = (irID: string) => {
@@ -470,6 +448,113 @@ export const PipelineUpdates = () => {
     return owner.id === currentUser.id || downlines.has(owner.id)
   }
 
+  // BR-11: Telegram pipeline sharing, reusing the page's own filtered data
+  // and the existing message formatter/hook (format unchanged).
+  const dedupeById = (plans: Plan[]): Plan[] => {
+    const seen = new Map<string, Plan>()
+    plans.forEach((p) => {
+      if (!seen.has(p.id)) seen.set(p.id, p)
+    })
+    return Array.from(seen.values())
+  }
+
+  const toPipelineDetails = (plans: Plan[]) =>
+    dedupeById(plans).map((p, idx) => {
+      const invite = allInvites?.find((i) => i.id === p.invite_id)
+      const info = allInfos?.find((i) => i.id === invite?.info_id)
+      const owner = allUsers?.find((u) => u.ir_id === p.ir_id)
+      return {
+        sl_no: idx + 1,
+        ir_name: owner?.name || p.ir_id,
+        prospect_name: info?.prospect_name || 'NA',
+        expected_uvs: p.expected_uvs || 0,
+        remarks: p.remarks || '',
+      }
+    })
+
+  // Team mode: a Plan matches if it belongs to ANY selected vertical's
+  // hierarchy. Filtering the single fetched list this way (rather than
+  // concatenating each vertical's independently-filtered list) means a Plan
+  // shared by overlapping verticals is kept exactly once.
+  const hierarchyUnion = useMemo(() => {
+    const union = new Set<string>()
+    selectedVerticals.forEach((v) => {
+      const h = allTeamHierarchies.get(v)
+      if (h) h.forEach((ir) => union.add(ir))
+    })
+    return union
+  }, [selectedVerticals, allTeamHierarchies])
+
+  const isTelegramReady =
+    mode === 'individual' ? !!selectedOwner && !isLoading : selectedVerticals.length > 0 && !isTeamLoading
+
+  const pipelineMessageData = useMemo(() => {
+    if (!isTelegramReady) return null
+    if (mode === 'individual') {
+      return {
+        sureshot: toPipelineDetails(sureshottData.plans),
+        strong: toPipelineDetails(strongData.plans),
+        tentative: toPipelineDetails(tentativeData.plans),
+      }
+    }
+    return {
+      sureshot: toPipelineDetails((teamSureshottPlans?.data || []).filter((p) => hierarchyUnion.has(p.ir_id))),
+      strong: toPipelineDetails((teamStrongPlans?.data || []).filter((p) => hierarchyUnion.has(p.ir_id))),
+      tentative: toPipelineDetails((teamTentativePlans?.data || []).filter((p) => hierarchyUnion.has(p.ir_id))),
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    isTelegramReady,
+    mode,
+    sureshottData.plans,
+    strongData.plans,
+    tentativeData.plans,
+    teamSureshottPlans,
+    teamStrongPlans,
+    teamTentativePlans,
+    hierarchyUnion,
+    allInvites,
+    allInfos,
+    allUsers,
+  ])
+
+  const telegramMessage = useTelegramPipelineMessage(pipelineMessageData)
+
+  const handleCopyMessage = (message: string) => {
+    navigator.clipboard.writeText(message)
+  }
+
+  const handleShareToTelegram = (message: string) => {
+    const encodedMessage = encodeURIComponent(message)
+    const url = `https://t.me/share/url?url=&text=${encodedMessage}`
+    window.open(url, '_blank')
+  }
+
+  const telegramPreviewSection = isTelegramReady && telegramMessage && (
+    <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 p-6">
+      <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Telegram Preview</h3>
+      <div className="bg-slate-50 dark:bg-slate-800 rounded-lg p-4 mb-4 max-h-96 overflow-y-auto whitespace-pre-wrap break-words font-mono text-sm text-slate-900 dark:text-white">
+        {telegramMessage}
+      </div>
+      <div className="flex gap-2">
+        <button
+          onClick={() => handleCopyMessage(telegramMessage)}
+          disabled={!isTelegramReady}
+          className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Copy size={16} /> Copy Message
+        </button>
+        <button
+          onClick={() => handleShareToTelegram(telegramMessage)}
+          disabled={!isTelegramReady}
+          className="flex-1 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Share2 size={16} /> Send to Telegram
+        </button>
+      </div>
+    </div>
+  )
+
   return (
     <DashboardLayout>
       <div className="space-y-6">
@@ -512,68 +597,25 @@ export const PipelineUpdates = () => {
             {mode === 'individual' ? (
               <div>
                 <label className="label text-sm">Select User</label>
-                <div className="relative" ref={ownerDropdownRef}>
-                  <button
-                    onClick={() => setShowOwnerDropdown(!showOwnerDropdown)}
-                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-left flex items-center justify-between bg-white dark:bg-slate-900 hover:bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <span className="text-slate-900 dark:text-white">
-                      {selectedOwner ? `${selectedOwner.name} (${selectedOwner.ir_id})` : 'Select user'}
-                    </span>
-                    <ChevronDown size={18} className="text-slate-400" />
-                  </button>
-
-                  {showOwnerDropdown && (
-                    <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto">
-                      <div className="sticky top-0 bg-white dark:bg-slate-900 p-2 border-b border-slate-200 dark:border-slate-700">
-                        <input
-                          type="text"
-                          placeholder="Search by name or IR ID..."
-                          value={ownerSearchInput}
-                          onChange={(e) => setOwnerSearchInput(e.target.value)}
-                          className="input text-sm py-1"
-                        />
-                      </div>
-                      {filteredOwners.map((owner) => (
-                        <button
-                          key={owner.ir_id}
-                          onClick={() => handleOwnerSelect(owner.ir_id)}
-                          className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border-t border-slate-100 ${selectedOwnerIrId === owner.ir_id ? 'bg-blue-50 text-blue-600 font-medium' : 'text-slate-900 dark:text-white'}`}
-                        >
-                          <div className="font-medium">
-                            {owner.name}
-                            {owner.id === currentUser?.id && ' (Me)'}
-                          </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-500">{owner.ir_id}</div>
-                        </button>
-                      ))}
-                      {filteredOwners.length === 0 && (
-                        <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-500 text-center">No users found</div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                <OwnerPicker
+                  value={selectedOwnerIrId}
+                  onChange={handleOwnerSelect}
+                  options={getOwnersForSelector}
+                  label="Select User"
+                  placeholder="Select user"
+                  currentUserId={currentUser?.id}
+                />
               </div>
             ) : (
               <div>
                 <label className="label text-sm">Select Verticals</label>
-                <div className="space-y-2 max-h-48 overflow-y-auto border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 rounded-lg p-3">
-                  {accessibleUsers.length === 0 ? (
-                    <p className="text-sm text-slate-500 dark:text-slate-400">No users available</p>
-                  ) : (
-                    accessibleUsers.map((user) => (
-                      <label key={user.id} className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={selectedVerticals.includes(user.ir_id)}
-                          onChange={() => toggleVertical(user.ir_id)}
-                          className="w-4 h-4 rounded border-slate-300 dark:border-slate-500 accent-blue-600"
-                        />
-                        <span className="text-sm text-slate-700 dark:text-slate-300">{user.name} ({user.ir_id})</span>
-                      </label>
-                    ))
-                  )}
-                </div>
+                <VerticalPicker
+                  selected={selectedVerticals}
+                  onToggle={toggleVertical}
+                  options={accessibleUsers}
+                  label="Select Verticals"
+                  currentUserId={currentUser?.id}
+                />
               </div>
             )}
 
@@ -650,8 +692,10 @@ export const PipelineUpdates = () => {
                     </div>
                   </div>
 
+                  {telegramPreviewSection}
+
                   <div className="overflow-x-auto">
-                    <table className="w-full">
+                    <table className="w-full data-table">
                       <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
                         <tr>
                           <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Sl. No.</th>
@@ -671,13 +715,13 @@ export const PipelineUpdates = () => {
                           const canEdit = canEditPlan(plan)
                           return (
                             <tr key={plan.id} className="hover:bg-slate-50 dark:bg-slate-800">
-                              <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{(page - 1) * limit + idx + 1}</td>
-                              <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{owner?.name || plan.ir_id}</td>
-                              <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{info?.prospect_name || 'NA'}</td>
-                              <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.expected_uvs || 'NA'}</td>
-                              <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.pipeline_status}</td>
-                              <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.remarks || 'NA'}</td>
-                              <td className="px-6 py-4 text-center">
+                              <td data-label="Sl. No." className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{(page - 1) * limit + idx + 1}</td>
+                              <td data-label="IR Name" className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{owner?.name || plan.ir_id}</td>
+                              <td data-label="Prospect Name" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{info?.prospect_name || 'NA'}</td>
+                              <td data-label="Expected UVs" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.expected_uvs || 'NA'}</td>
+                              <td data-label="Status" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.pipeline_status}</td>
+                              <td data-label="Remarks" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.remarks || 'NA'}</td>
+                              <td data-label="Actions" className="px-6 py-4 text-center">
                                 {canEdit && (
                                   <button
                                     onClick={() => {
@@ -764,8 +808,10 @@ export const PipelineUpdates = () => {
                     </div>
                   ))}
 
+                  {telegramPreviewSection}
+
                   <div className="overflow-x-auto">
-                    <table className="w-full">
+                    <table className="w-full data-table">
                       <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
                         <tr>
                           <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Sl. No.</th>
@@ -800,14 +846,14 @@ export const PipelineUpdates = () => {
 
                             return (
                               <tr key={plan.id} className="hover:bg-slate-50 dark:bg-slate-800">
-                                <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{offset + idx + 1}</td>
-                                <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{vertical.name}</td>
-                                <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{owner?.name || plan.ir_id}</td>
-                                <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{info?.prospect_name || 'NA'}</td>
-                                <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.expected_uvs || 'NA'}</td>
-                                <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.pipeline_status}</td>
-                                <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.remarks || 'NA'}</td>
-                                <td className="px-6 py-4 text-center">
+                                <td data-label="Sl. No." className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{offset + idx + 1}</td>
+                                <td data-label="Vertical" className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{vertical.name}</td>
+                                <td data-label="IR Name" className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{owner?.name || plan.ir_id}</td>
+                                <td data-label="Prospect Name" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{info?.prospect_name || 'NA'}</td>
+                                <td data-label="Expected UVs" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.expected_uvs || 'NA'}</td>
+                                <td data-label="Status" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.pipeline_status}</td>
+                                <td data-label="Remarks" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.remarks || 'NA'}</td>
+                                <td data-label="Actions" className="px-6 py-4 text-center">
                                   {canEdit && (
                                     <button
                                       onClick={() => {

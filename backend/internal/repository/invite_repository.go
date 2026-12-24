@@ -21,9 +21,11 @@ func NewInviteRepository(db *pgxpool.Pool) *InviteRepository {
 }
 
 func (r *InviteRepository) Create(ctx context.Context, invite *models.Invite) error {
+	invite.IRID = normalizeIRID(invite.IRID)
+
 	query := `
-		INSERT INTO invites (info_id, ir_id, meeting_date, meeting_time, mode, status, remarks)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO invites (info_id, ir_id, meeting_date, meeting_time, mode)
+		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, created_at, updated_at
 	`
 
@@ -33,8 +35,6 @@ func (r *InviteRepository) Create(ctx context.Context, invite *models.Invite) er
 		invite.MeetingDate,
 		invite.MeetingTime,
 		invite.Mode,
-		invite.Status,
-		invite.Remarks,
 	).Scan(&invite.ID, &invite.CreatedAt, &invite.UpdatedAt)
 
 	return err
@@ -42,7 +42,7 @@ func (r *InviteRepository) Create(ctx context.Context, invite *models.Invite) er
 
 func (r *InviteRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Invite, error) {
 	query := `
-		SELECT id, info_id, ir_id, meeting_date, meeting_time, mode, status, remarks, created_at, updated_at
+		SELECT id, info_id, ir_id, meeting_date, meeting_time, mode, created_at, updated_at
 		FROM invites
 		WHERE id = $1
 	`
@@ -55,8 +55,6 @@ func (r *InviteRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.I
 		&invite.MeetingDate,
 		&invite.MeetingTime,
 		&invite.Mode,
-		&invite.Status,
-		&invite.Remarks,
 		&invite.CreatedAt,
 		&invite.UpdatedAt,
 	)
@@ -91,18 +89,6 @@ func (r *InviteRepository) Update(ctx context.Context, id uuid.UUID, updates *mo
 	if updates.Mode != nil {
 		setClauses = append(setClauses, fmt.Sprintf("mode = $%d", argNum))
 		args = append(args, updates.Mode)
-		argNum++
-	}
-
-	if updates.Status != nil {
-		setClauses = append(setClauses, fmt.Sprintf("status = $%d", argNum))
-		args = append(args, updates.Status)
-		argNum++
-	}
-
-	if updates.Remarks != nil {
-		setClauses = append(setClauses, fmt.Sprintf("remarks = $%d", argNum))
-		args = append(args, updates.Remarks)
 		argNum++
 	}
 
@@ -153,7 +139,7 @@ func (r *InviteRepository) List(ctx context.Context, query *models.ListInvitesQu
 		} else {
 			whereClause = "WHERE"
 		}
-		whereClause += fmt.Sprintf(" info_id = $%d", argNum)
+		whereClause += fmt.Sprintf(" i.info_id = $%d", argNum)
 		args = append(args, query.InfoID)
 		argNum++
 	}
@@ -164,8 +150,8 @@ func (r *InviteRepository) List(ctx context.Context, query *models.ListInvitesQu
 		} else {
 			whereClause = "WHERE"
 		}
-		whereClause += fmt.Sprintf(" ir_id = $%d", argNum)
-		args = append(args, query.IRID)
+		whereClause += fmt.Sprintf(" i.ir_id = $%d", argNum)
+		args = append(args, normalizeIRID(query.IRID))
 		argNum++
 	}
 
@@ -175,7 +161,7 @@ func (r *InviteRepository) List(ctx context.Context, query *models.ListInvitesQu
 		} else {
 			whereClause = "WHERE"
 		}
-		whereClause += fmt.Sprintf(" meeting_date >= $%d::date", argNum)
+		whereClause += fmt.Sprintf(" i.meeting_date >= $%d::date", argNum)
 		args = append(args, query.StartDate)
 		argNum++
 	}
@@ -186,8 +172,19 @@ func (r *InviteRepository) List(ctx context.Context, query *models.ListInvitesQu
 		} else {
 			whereClause = "WHERE"
 		}
-		whereClause += fmt.Sprintf(" meeting_date < ($%d::date + interval '1 day')", argNum)
+		whereClause += fmt.Sprintf(" i.meeting_date < ($%d::date + interval '1 day')", argNum)
 		args = append(args, query.EndDate)
+		argNum++
+	}
+
+	if len(query.AccessibleIRIDs) > 0 {
+		if whereClause != "" {
+			whereClause += " AND"
+		} else {
+			whereClause = "WHERE"
+		}
+		whereClause += fmt.Sprintf(" i.ir_id = ANY($%d)", argNum)
+		args = append(args, query.AccessibleIRIDs)
 		argNum++
 	}
 
@@ -195,7 +192,7 @@ func (r *InviteRepository) List(ctx context.Context, query *models.ListInvitesQu
 		whereClause = "WHERE 1=1"
 	}
 
-	countQuery := "SELECT COUNT(*) FROM invites " + whereClause
+	countQuery := "SELECT COUNT(*) FROM invites i " + whereClause
 	var total int64
 	err := r.db.QueryRow(ctx, countQuery, args...).Scan(&total)
 	if err != nil {
@@ -203,7 +200,14 @@ func (r *InviteRepository) List(ctx context.Context, query *models.ListInvitesQu
 	}
 
 	offset := (query.Page - 1) * query.Limit
-	sqlQuery := fmt.Sprintf("SELECT id, info_id, ir_id, meeting_date, meeting_time, mode, status, remarks, created_at, updated_at FROM invites %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereClause, argNum, argNum+1)
+	// LEFT JOIN users resolves the owner's display name (BR-06); LEFT JOIN
+	// plans resolves whether this invite already has a linked plan (BR-04).
+	// plans.invite_id is NOT NULL UNIQUE, so this join can never multiply rows.
+	sqlQuery := fmt.Sprintf(`SELECT i.id, i.info_id, i.ir_id, i.meeting_date, i.meeting_time, i.mode, i.created_at, i.updated_at, u.name AS owner_name, p.id AS plan_id
+		FROM invites i
+		LEFT JOIN users u ON u.ir_id = i.ir_id
+		LEFT JOIN plans p ON p.invite_id = i.id
+		%s ORDER BY i.created_at DESC LIMIT $%d OFFSET $%d`, whereClause, argNum, argNum+1)
 	listArgs := append(args, query.Limit, offset)
 
 	rows, err := r.db.Query(ctx, sqlQuery, listArgs...)
@@ -222,10 +226,10 @@ func (r *InviteRepository) List(ctx context.Context, query *models.ListInvitesQu
 			&invite.MeetingDate,
 			&invite.MeetingTime,
 			&invite.Mode,
-			&invite.Status,
-			&invite.Remarks,
 			&invite.CreatedAt,
 			&invite.UpdatedAt,
+			&invite.OwnerName,
+			&invite.PlanID,
 		)
 		if err != nil {
 			return nil, 0, err

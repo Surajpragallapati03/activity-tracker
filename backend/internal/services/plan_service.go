@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/models"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/repository"
+	"github.com/Surajpragallapati03/activity-tracker/backend/internal/utils"
 )
 
 type PlanService struct {
@@ -26,7 +27,9 @@ func NewPlanServiceWithInfo(repo *repository.PlanRepository, inviteRepo *reposit
 	return &PlanService{repo: repo, inviteRepo: inviteRepo, userRepo: userRepo, infoRepo: infoRepo}
 }
 
-func (s *PlanService) CreatePlan(ctx context.Context, req *models.CreatePlanRequest) (*models.Plan, error) {
+func (s *PlanService) CreatePlan(ctx context.Context, req *models.CreatePlanRequest, db *pgxpool.Pool) (*models.Plan, error) {
+	req.IRID = utils.NormalizeIRID(req.IRID)
+
 	inviteID, err := uuid.Parse(req.InviteID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid invite_id: %s", req.InviteID)
@@ -39,6 +42,12 @@ func (s *PlanService) CreatePlan(ctx context.Context, req *models.CreatePlanRequ
 	if invite == nil {
 		return nil, fmt.Errorf("invite not found")
 	}
+	// The Plan's owner must match the linked Invite's actual owner. Without
+	// this, authorizing req.IRID alone would not authorize the Invite being
+	// linked to.
+	if utils.NormalizeIRID(invite.IRID) != req.IRID {
+		return nil, fmt.Errorf("invite does not belong to the specified owner")
+	}
 
 	pipelineStatus := req.PipelineStatus
 	if pipelineStatus == "" {
@@ -46,36 +55,41 @@ func (s *PlanService) CreatePlan(ctx context.Context, req *models.CreatePlanRequ
 	}
 
 	plan := &models.Plan{
+		ID:             uuid.New(),
 		InviteID:       inviteID,
 		IRID:           req.IRID,
 		UL1:            req.UL1,
 		UL2:            req.UL2,
 		QuotedAmount:   req.QuotedAmount,
 		ExpectedUVs:    req.ExpectedUVs,
-		Status:         req.Status,
 		Remarks:        req.Remarks,
 		PipelineStatus: pipelineStatus,
 	}
 
-	err = s.repo.Create(ctx, plan)
+	// Plan creation and the owner's plans_shown increment happen in one
+	// transaction: a duplicate invite_id (unique constraint) rolls back the
+	// whole thing, so a rejected create never increments the counter.
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin transaction: %v", err)
+	}
+	defer tx.Rollback(ctx)
+
+	insertQuery := `INSERT INTO plans (id, invite_id, ir_id, ul1, ul2, quoted_amount, expected_uvs, remarks, pipeline_status, created_at, updated_at)
+	               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), now())
+	               RETURNING created_at, updated_at`
+	err = tx.QueryRow(ctx, insertQuery, plan.ID, plan.InviteID, plan.IRID, plan.UL1, plan.UL2, plan.QuotedAmount, plan.ExpectedUVs, plan.Remarks, plan.PipelineStatus).
+		Scan(&plan.CreatedAt, &plan.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
 
-	// Increment plans_shown for the plan owner
-	user, err := s.userRepo.GetByIRID(ctx, req.IRID)
-	if err != nil {
-		return nil, err
+	if _, err = tx.Exec(ctx, "UPDATE users SET plans_shown = plans_shown + 1 WHERE ir_id = $1", req.IRID); err != nil {
+		return nil, fmt.Errorf("failed to increment plans_shown: %v", err)
 	}
-	if user != nil {
-		newPlansShown := user.PlansShown + 1
-		updateReq := &models.UpdateUserRequest{
-			PlansShown: &newPlansShown,
-		}
-		err = s.userRepo.Update(ctx, user.ID, updateReq)
-		if err != nil {
-			return nil, err
-		}
+
+	if err = tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit transaction: %v", err)
 	}
 
 	return plan, nil
@@ -127,6 +141,13 @@ func (s *PlanService) ListPlans(ctx context.Context, query *models.ListPlansQuer
 }
 
 func (s *PlanService) CreatePlanWithDKD(ctx context.Context, req *models.CreatePlanWithDKDRequest, currentUser *models.User, db *pgxpool.Pool) (*models.PlanWithChainResponse, error) {
+	req.IRID = utils.NormalizeIRID(req.IRID)
+
+	infoStatus, err := resolveInfoStatus("A", req.InfoStatus)
+	if err != nil {
+		return nil, err
+	}
+
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %v", err)
@@ -137,7 +158,7 @@ func (s *PlanService) CreatePlanWithDKD(ctx context.Context, req *models.CreateP
 	infoID := uuid.New()
 	infoQuery := `INSERT INTO infos (id, ir_id, prospect_name, phone, response, status, remarks, created_by, created_at, updated_at)
 	              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())`
-	_, err = tx.Exec(ctx, infoQuery, infoID, req.IRID, req.ProspectName, req.Phone, "A", normalizeOptionalString(req.InfoStatus), nil, currentUser.ID)
+	_, err = tx.Exec(ctx, infoQuery, infoID, req.IRID, req.ProspectName, req.Phone, "A", infoStatus, nil, currentUser.ID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create info: %v", err)
 	}
@@ -149,9 +170,9 @@ func (s *PlanService) CreatePlanWithDKD(ctx context.Context, req *models.CreateP
 		mode = *req.Mode
 	}
 
-	inviteQuery := `INSERT INTO invites (id, info_id, ir_id, mode, status, remarks, created_at, updated_at)
-	               VALUES ($1, $2, $3, $4, $5, $6, now(), now())`
-	_, err = tx.Exec(ctx, inviteQuery, inviteID, infoID, req.IRID, mode, req.InviteStatus, nil)
+	inviteQuery := `INSERT INTO invites (id, info_id, ir_id, mode, created_at, updated_at)
+	               VALUES ($1, $2, $3, $4, now(), now())`
+	_, err = tx.Exec(ctx, inviteQuery, inviteID, infoID, req.IRID, mode)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create invite: %v", err)
 	}
@@ -163,9 +184,9 @@ func (s *PlanService) CreatePlanWithDKD(ctx context.Context, req *models.CreateP
 		pipelineStatus = "tentative"
 	}
 
-	planQuery := `INSERT INTO plans (id, invite_id, ir_id, ul1, ul2, quoted_amount, expected_uvs, status, remarks, pipeline_status, created_at, updated_at)
-	             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), now())`
-	_, err = tx.Exec(ctx, planQuery, planID, inviteID, req.IRID, req.UL1, req.UL2, req.QuotedAmount, req.ExpectedUVs, req.Status, req.Remarks, pipelineStatus)
+	planQuery := `INSERT INTO plans (id, invite_id, ir_id, ul1, ul2, quoted_amount, expected_uvs, remarks, pipeline_status, created_at, updated_at)
+	             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), now())`
+	_, err = tx.Exec(ctx, planQuery, planID, inviteID, req.IRID, req.UL1, req.UL2, req.QuotedAmount, req.ExpectedUVs, req.Remarks, pipelineStatus)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create plan: %v", err)
 	}

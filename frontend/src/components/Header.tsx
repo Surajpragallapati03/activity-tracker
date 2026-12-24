@@ -7,10 +7,10 @@ import { UserAvatar } from './UserAvatar'
 interface HeaderProps {
   onProfileClick?: () => void
   onPasswordClick?: () => void
-  onMobileMenuToggle?: () => void
+  onMenuToggle?: () => void
 }
 
-export const Header = ({ onProfileClick, onPasswordClick, onMobileMenuToggle }: HeaderProps) => {
+export const Header = ({ onProfileClick, onPasswordClick, onMenuToggle }: HeaderProps) => {
   const { user, logout } = useAuth()
   const { isDark, setTheme } = useTheme()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
@@ -45,35 +45,23 @@ export const Header = ({ onProfileClick, onPasswordClick, onMobileMenuToggle }: 
   }
 
   return (
-    <header className="fixed top-0 left-0 right-0 h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 z-20">
-      <div className="h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between">
-        {/* Mobile left section */}
-        <div className="flex items-center gap-2 lg:hidden">
+    <header className="sticky top-0 z-30 h-[65px] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700">
+      <div className="h-full px-4 sm:px-6 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
-            onClick={onMobileMenuToggle}
-            className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition-colors"
-            aria-label="Toggle menu"
+            onClick={onMenuToggle}
+            className="p-2 -ml-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition-colors min-[1150px]:hidden"
+            aria-label="Open navigation"
           >
-            <Menu size={24} />
+            <Menu size={22} />
           </button>
-          <button
-            onClick={() => setTheme(isDark ? 'light' : 'dark')}
-            className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition-colors"
-            title={isDark ? 'Light mode' : 'Dark mode'}
-            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          >
-            {isDark ? <Sun size={20} /> : <Moon size={20} />}
-          </button>
+          <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate">Activity Tracker</h1>
         </div>
 
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white hidden lg:block">Activity Tracker</h1>
-        <h1 className="absolute left-1/2 transform -translate-x-1/2 text-2xl font-bold text-slate-900 dark:text-white lg:hidden">Activity Tracker</h1>
-
-        <div className="flex items-center gap-4">
-          {/* Desktop theme toggle */}
+        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
           <button
             onClick={() => setTheme(isDark ? 'light' : 'dark')}
-            className="hidden lg:flex p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition-colors"
+            className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition-colors"
             title={isDark ? 'Light mode' : 'Dark mode'}
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
           >
@@ -83,7 +71,7 @@ export const Header = ({ onProfileClick, onPasswordClick, onMobileMenuToggle }: 
           <div className="relative" ref={menuRef}>
             <button
               onClick={() => setIsMenuOpen(!isMenuOpen)}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-sm transition-colors"
+              className="flex items-center gap-2 px-2 sm:px-3 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-sm transition-colors"
               title="User menu"
             >
               {user && <UserAvatar name={user.name} pictureUrl={user.picture_url} size="sm" />}

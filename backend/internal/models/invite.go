@@ -13,23 +13,23 @@ type Invite struct {
 	MeetingDate  *time.Time `json:"meeting_date"`
 	MeetingTime  *time.Time `json:"meeting_time"`
 	Mode         *string    `json:"mode"`
-	Status       *string    `json:"status"`
-	Remarks      *string    `json:"remarks"`
 	CreatedAt    time.Time  `json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
+	OwnerName    *string    `json:"owner_name,omitempty"`
+	PlanID       *uuid.UUID `json:"plan_id,omitempty"`
 }
 
 type InviteResponse struct {
-	ID          uuid.UUID `json:"id"`
-	InfoID      uuid.UUID `json:"info_id"`
-	IRID        string    `json:"ir_id"`
-	MeetingDate *string   `json:"meeting_date"`
-	MeetingTime *string   `json:"meeting_time"`
-	Mode        *string   `json:"mode"`
-	Status      *string   `json:"status"`
-	Remarks     *string   `json:"remarks"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          uuid.UUID  `json:"id"`
+	InfoID      uuid.UUID  `json:"info_id"`
+	IRID        string     `json:"ir_id"`
+	MeetingDate *string    `json:"meeting_date"`
+	MeetingTime *string    `json:"meeting_time"`
+	Mode        *string    `json:"mode"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	OwnerName   *string    `json:"owner_name,omitempty"`
+	PlanID      *uuid.UUID `json:"plan_id,omitempty"`
 }
 
 type CreateInviteRequest struct {
@@ -38,33 +38,31 @@ type CreateInviteRequest struct {
 	MeetingDate *string `json:"meeting_date"`
 	MeetingTime *string `json:"meeting_time"`
 	Mode        *string `json:"mode"`
-	Status      *string `json:"status"`
-	Remarks     *string `json:"remarks"`
 }
 
 type UpdateInviteRequest struct {
 	MeetingDate *string `json:"meeting_date"`
 	MeetingTime *string `json:"meeting_time"`
 	Mode        *string `json:"mode"`
-	Status      *string `json:"status"`
-	Remarks     *string `json:"remarks"`
 }
 
 type UpdateInviteRequestWithTime struct {
 	MeetingDate *time.Time
 	MeetingTime *time.Time
 	Mode        *string
-	Status      *string
-	Remarks     *string
 }
 
 type ListInvitesQuery struct {
-	Page      int    `form:"page"`
-	Limit     int    `form:"limit"`
-	InfoID    string `form:"info_id"`
-	IRID      string `form:"ir_id"`
-	StartDate string `form:"start_date"`
-	EndDate   string `form:"end_date"`
+	Page      int      `form:"page"`
+	Limit     int      `form:"limit"`
+	InfoID    string   `form:"info_id"`
+	IRID      string   `form:"ir_id"`
+	StartDate string   `form:"start_date"`
+	EndDate   string   `form:"end_date"`
+	// AccessibleIRIDs is set by the handler (never bound from the query
+	// string) after an authorization check, to scope non-admin results in
+	// SQL before COUNT/pagination. nil means unrestricted (admin).
+	AccessibleIRIDs []string `form:"-"`
 }
 
 type ListInvitesResponse struct {
@@ -82,8 +80,6 @@ type CreateInviteWithDKDRequest struct {
 	Mode         *string `json:"mode"`
 	MeetingDate  *string `json:"meeting_date"`
 	MeetingTime  *string `json:"meeting_time"`
-	Status       *string `json:"status"`
-	Remarks      *string `json:"remarks"`
 }
 
 type InviteWithInfoResponse struct {
@@ -111,9 +107,9 @@ func (i *Invite) ToResponse() *InviteResponse {
 		MeetingDate: meetingDate,
 		MeetingTime: meetingTime,
 		Mode:        i.Mode,
-		Status:      i.Status,
-		Remarks:     i.Remarks,
 		CreatedAt:   i.CreatedAt,
 		UpdatedAt:   i.UpdatedAt,
+		OwnerName:   i.OwnerName,
+		PlanID:      i.PlanID,
 	}
 }

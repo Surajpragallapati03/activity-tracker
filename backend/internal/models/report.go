@@ -15,14 +15,11 @@ type TeamReportRequest struct {
 }
 
 type ActivityCounts struct {
-	Infos     int64 `json:"infos"`
-	Invites   int64 `json:"invites"`
-	Plans     int64 `json:"plans"`
-	Closings  int64 `json:"closings"`
-	FGInvites int64 `json:"fg_invites"`
-	FeelGoods int64 `json:"feel_goods"`
-	Done      int64 `json:"done"`
-	KIV       int64 `json:"kiv"`
+	Infos   int64 `json:"infos"`
+	Invites int64 `json:"invites"`
+	Plans   int64 `json:"plans"`
+	Done    int64 `json:"done"`
+	KIV     int64 `json:"kiv"`
 }
 
 type PipelineSummary struct {

@@ -40,9 +40,6 @@ func exportIndividualToExcel(report *models.IndividualReportResponse) ([]byte, s
 		{"Infos", report.ActivityCounts.Infos},
 		{"Invites", report.ActivityCounts.Invites},
 		{"Plans", report.ActivityCounts.Plans},
-		{"Closings", report.ActivityCounts.Closings},
-		{"FG Invites", report.ActivityCounts.FGInvites},
-		{"Feel Goods", report.ActivityCounts.FeelGoods},
 		{"Done", report.ActivityCounts.Done},
 		{"KIV", report.ActivityCounts.KIV},
 	}
@@ -133,9 +130,6 @@ func exportIndividualToCSV(report *models.IndividualReportResponse) ([]byte, str
 	w.Write([]string{"Infos", strconv.FormatInt(report.ActivityCounts.Infos, 10)})
 	w.Write([]string{"Invites", strconv.FormatInt(report.ActivityCounts.Invites, 10)})
 	w.Write([]string{"Plans", strconv.FormatInt(report.ActivityCounts.Plans, 10)})
-	w.Write([]string{"Closings", strconv.FormatInt(report.ActivityCounts.Closings, 10)})
-	w.Write([]string{"FG Invites", strconv.FormatInt(report.ActivityCounts.FGInvites, 10)})
-	w.Write([]string{"Feel Goods", strconv.FormatInt(report.ActivityCounts.FeelGoods, 10)})
 	w.Write([]string{"Done", strconv.FormatInt(report.ActivityCounts.Done, 10)})
 	w.Write([]string{"KIV", strconv.FormatInt(report.ActivityCounts.KIV, 10)})
 	w.Write([]string{})
@@ -214,9 +208,6 @@ func exportIndividualToPDF(report *models.IndividualReportResponse) ([]byte, str
 		{"Infos", strconv.FormatInt(report.ActivityCounts.Infos, 10)},
 		{"Invites", strconv.FormatInt(report.ActivityCounts.Invites, 10)},
 		{"Plans", strconv.FormatInt(report.ActivityCounts.Plans, 10)},
-		{"Closings", strconv.FormatInt(report.ActivityCounts.Closings, 10)},
-		{"FG Invites", strconv.FormatInt(report.ActivityCounts.FGInvites, 10)},
-		{"Feel Goods", strconv.FormatInt(report.ActivityCounts.FeelGoods, 10)},
 		{"Done", strconv.FormatInt(report.ActivityCounts.Done, 10)},
 		{"KIV", strconv.FormatInt(report.ActivityCounts.KIV, 10)},
 	}
@@ -320,15 +311,12 @@ func exportTeamToExcel(report *models.TeamReportResponse) ([]byte, string, strin
 	f.SetCellValue(summarySheet, "B1", "Infos")
 	f.SetCellValue(summarySheet, "C1", "Invites")
 	f.SetCellValue(summarySheet, "D1", "Plans")
-	f.SetCellValue(summarySheet, "E1", "Closings")
-	f.SetCellValue(summarySheet, "F1", "FG Invites")
-	f.SetCellValue(summarySheet, "G1", "Feel Goods")
-	f.SetCellValue(summarySheet, "H1", "Done")
-	f.SetCellValue(summarySheet, "I1", "KIV")
-	f.SetCellValue(summarySheet, "J1", "Tentative UV")
-	f.SetCellValue(summarySheet, "K1", "Strong UV")
-	f.SetCellValue(summarySheet, "L1", "Sureshot UV")
-	f.SetCellValue(summarySheet, "M1", "Total Pipeline UV")
+	f.SetCellValue(summarySheet, "E1", "Done")
+	f.SetCellValue(summarySheet, "F1", "KIV")
+	f.SetCellValue(summarySheet, "G1", "Tentative UV")
+	f.SetCellValue(summarySheet, "H1", "Strong UV")
+	f.SetCellValue(summarySheet, "I1", "Sureshot UV")
+	f.SetCellValue(summarySheet, "J1", "Total Pipeline UV")
 
 	for idx, vertical := range report.Verticals {
 		row := idx + 2
@@ -336,15 +324,12 @@ func exportTeamToExcel(report *models.TeamReportResponse) ([]byte, string, strin
 		f.SetCellValue(summarySheet, fmt.Sprintf("B%d", row), vertical.ActivityCounts.Infos)
 		f.SetCellValue(summarySheet, fmt.Sprintf("C%d", row), vertical.ActivityCounts.Invites)
 		f.SetCellValue(summarySheet, fmt.Sprintf("D%d", row), vertical.ActivityCounts.Plans)
-		f.SetCellValue(summarySheet, fmt.Sprintf("E%d", row), vertical.ActivityCounts.Closings)
-		f.SetCellValue(summarySheet, fmt.Sprintf("F%d", row), vertical.ActivityCounts.FGInvites)
-		f.SetCellValue(summarySheet, fmt.Sprintf("G%d", row), vertical.ActivityCounts.FeelGoods)
-		f.SetCellValue(summarySheet, fmt.Sprintf("H%d", row), vertical.ActivityCounts.Done)
-		f.SetCellValue(summarySheet, fmt.Sprintf("I%d", row), vertical.ActivityCounts.KIV)
-		f.SetCellValue(summarySheet, fmt.Sprintf("J%d", row), fmt.Sprintf("%.2f", vertical.PipelineSummary.TentativeUV))
-		f.SetCellValue(summarySheet, fmt.Sprintf("K%d", row), fmt.Sprintf("%.2f", vertical.PipelineSummary.StrongUV))
-		f.SetCellValue(summarySheet, fmt.Sprintf("L%d", row), fmt.Sprintf("%.2f", vertical.PipelineSummary.SureshotUV))
-		f.SetCellValue(summarySheet, fmt.Sprintf("M%d", row), fmt.Sprintf("%.2f", vertical.PipelineSummary.TotalUV))
+		f.SetCellValue(summarySheet, fmt.Sprintf("E%d", row), vertical.ActivityCounts.Done)
+		f.SetCellValue(summarySheet, fmt.Sprintf("F%d", row), vertical.ActivityCounts.KIV)
+		f.SetCellValue(summarySheet, fmt.Sprintf("G%d", row), fmt.Sprintf("%.2f", vertical.PipelineSummary.TentativeUV))
+		f.SetCellValue(summarySheet, fmt.Sprintf("H%d", row), fmt.Sprintf("%.2f", vertical.PipelineSummary.StrongUV))
+		f.SetCellValue(summarySheet, fmt.Sprintf("I%d", row), fmt.Sprintf("%.2f", vertical.PipelineSummary.SureshotUV))
+		f.SetCellValue(summarySheet, fmt.Sprintf("J%d", row), fmt.Sprintf("%.2f", vertical.PipelineSummary.TotalUV))
 	}
 
 	// Pipeline Details Sheet
@@ -416,16 +401,13 @@ func exportTeamToCSV(report *models.TeamReportResponse) ([]byte, string, string,
 	w.Write([]string{"Team Report"})
 	w.Write([]string{})
 
-	w.Write([]string{"Team", "Infos", "Invites", "Plans", "Closings", "FG Invites", "Feel Goods", "Done", "KIV", "Tentative UV", "Strong UV", "Sureshot UV", "Total Pipeline UV"})
+	w.Write([]string{"Team", "Infos", "Invites", "Plans", "Done", "KIV", "Tentative UV", "Strong UV", "Sureshot UV", "Total Pipeline UV"})
 	for _, vertical := range report.Verticals {
 		w.Write([]string{
 			vertical.UserName + "'s Team",
 			strconv.FormatInt(vertical.ActivityCounts.Infos, 10),
 			strconv.FormatInt(vertical.ActivityCounts.Invites, 10),
 			strconv.FormatInt(vertical.ActivityCounts.Plans, 10),
-			strconv.FormatInt(vertical.ActivityCounts.Closings, 10),
-			strconv.FormatInt(vertical.ActivityCounts.FGInvites, 10),
-			strconv.FormatInt(vertical.ActivityCounts.FeelGoods, 10),
 			strconv.FormatInt(vertical.ActivityCounts.Done, 10),
 			strconv.FormatInt(vertical.ActivityCounts.KIV, 10),
 			fmt.Sprintf("%.2f", vertical.PipelineSummary.TentativeUV),
@@ -506,8 +488,8 @@ func exportTeamToPDF(report *models.TeamReportResponse) ([]byte, string, string,
 	pdf.SetFillColor(240, 240, 240)
 
 	// Headers
-	colWidths := []float64{30, 15, 15, 15, 15, 18, 18, 12, 12, 18, 18, 18, 20}
-	headers := []string{"Team", "Infos", "Invites", "Plans", "Closings", "FG Invites", "Feel Goods", "Done", "KIV", "Tent. UV", "Strong UV", "Sure UV", "Total UV"}
+	colWidths := []float64{30, 15, 15, 15, 12, 12, 18, 18, 18, 20}
+	headers := []string{"Team", "Infos", "Invites", "Plans", "Done", "KIV", "Tent. UV", "Strong UV", "Sure UV", "Total UV"}
 
 	for i, h := range headers {
 		ln := 0
@@ -517,7 +499,7 @@ func exportTeamToPDF(report *models.TeamReportResponse) ([]byte, string, string,
 		pdf.CellFormat(colWidths[i], 6, h, "1", ln, "C", false, 0, "")
 	}
 
-	colWidths = []float64{30, 15, 15, 15, 15, 18, 18, 12, 12, 18, 18, 18, 20}
+	colWidths = []float64{30, 15, 15, 15, 12, 12, 18, 18, 18, 20}
 	pdf.SetFillColor(255, 255, 255)
 	for _, vertical := range report.Verticals {
 		teamName := vertical.UserName + "'s Team"
@@ -528,15 +510,12 @@ func exportTeamToPDF(report *models.TeamReportResponse) ([]byte, string, string,
 		pdf.CellFormat(colWidths[1], 6, strconv.FormatInt(vertical.ActivityCounts.Infos, 10), "1", 0, "C", false, 0, "")
 		pdf.CellFormat(colWidths[2], 6, strconv.FormatInt(vertical.ActivityCounts.Invites, 10), "1", 0, "C", false, 0, "")
 		pdf.CellFormat(colWidths[3], 6, strconv.FormatInt(vertical.ActivityCounts.Plans, 10), "1", 0, "C", false, 0, "")
-		pdf.CellFormat(colWidths[4], 6, strconv.FormatInt(vertical.ActivityCounts.Closings, 10), "1", 0, "C", false, 0, "")
-		pdf.CellFormat(colWidths[5], 6, strconv.FormatInt(vertical.ActivityCounts.FGInvites, 10), "1", 0, "C", false, 0, "")
-		pdf.CellFormat(colWidths[6], 6, strconv.FormatInt(vertical.ActivityCounts.FeelGoods, 10), "1", 0, "C", false, 0, "")
-		pdf.CellFormat(colWidths[7], 6, strconv.FormatInt(vertical.ActivityCounts.Done, 10), "1", 0, "C", false, 0, "")
-		pdf.CellFormat(colWidths[8], 6, strconv.FormatInt(vertical.ActivityCounts.KIV, 10), "1", 0, "C", false, 0, "")
-		pdf.CellFormat(colWidths[9], 6, fmt.Sprintf("%.2f", vertical.PipelineSummary.TentativeUV), "1", 0, "R", false, 0, "")
-		pdf.CellFormat(colWidths[10], 6, fmt.Sprintf("%.2f", vertical.PipelineSummary.StrongUV), "1", 0, "R", false, 0, "")
-		pdf.CellFormat(colWidths[11], 6, fmt.Sprintf("%.2f", vertical.PipelineSummary.SureshotUV), "1", 0, "R", false, 0, "")
-		pdf.CellFormat(colWidths[12], 6, fmt.Sprintf("%.2f", vertical.PipelineSummary.TotalUV), "1", 1, "R", false, 0, "")
+		pdf.CellFormat(colWidths[4], 6, strconv.FormatInt(vertical.ActivityCounts.Done, 10), "1", 0, "C", false, 0, "")
+		pdf.CellFormat(colWidths[5], 6, strconv.FormatInt(vertical.ActivityCounts.KIV, 10), "1", 0, "C", false, 0, "")
+		pdf.CellFormat(colWidths[6], 6, fmt.Sprintf("%.2f", vertical.PipelineSummary.TentativeUV), "1", 0, "R", false, 0, "")
+		pdf.CellFormat(colWidths[7], 6, fmt.Sprintf("%.2f", vertical.PipelineSummary.StrongUV), "1", 0, "R", false, 0, "")
+		pdf.CellFormat(colWidths[8], 6, fmt.Sprintf("%.2f", vertical.PipelineSummary.SureshotUV), "1", 0, "R", false, 0, "")
+		pdf.CellFormat(colWidths[9], 6, fmt.Sprintf("%.2f", vertical.PipelineSummary.TotalUV), "1", 1, "R", false, 0, "")
 	}
 	pdf.Ln(8)
 

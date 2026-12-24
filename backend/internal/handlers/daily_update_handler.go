@@ -9,6 +9,7 @@ import (
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/models"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/repository"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/services"
+	"github.com/Surajpragallapati03/activity-tracker/backend/internal/utils"
 )
 
 type DailyUpdateHandler struct {
@@ -30,7 +31,7 @@ func (h *DailyUpdateHandler) GetDailyUpdate(c *gin.Context) {
 
 	user := middleware.GetUser(c)
 
-	targetIRID := query.TargetIRID
+	targetIRID := utils.NormalizeIRID(query.TargetIRID)
 	if targetIRID == "" {
 		targetIRID = user.IRID
 	}
@@ -58,6 +59,7 @@ func (h *DailyUpdateHandler) SaveDailyUpdate(c *gin.Context) {
 
 	user := middleware.GetUser(c)
 
+	req.TargetIRID = utils.NormalizeIRID(req.TargetIRID)
 	targetIRID := req.TargetIRID
 	if targetIRID == "" {
 		targetIRID = user.IRID
@@ -117,33 +119,6 @@ func (h *DailyUpdateHandler) verifyDailyUpdateAuthorization(ctx *gin.Context, us
 		}
 	}
 
-	// Check Closings
-	if req.Closings != nil {
-		for _, activity := range req.Closings {
-			if !h.verifyActivityAuthorization(requestContext, user, activity, "closing", targetIRID) {
-				return false
-			}
-		}
-	}
-
-	// Check FG Invites
-	if req.FGInvites != nil {
-		for _, activity := range req.FGInvites {
-			if !h.verifyActivityAuthorization(requestContext, user, activity, "fg_invite", targetIRID) {
-				return false
-			}
-		}
-	}
-
-	// Check Feel Goods
-	if req.FeelGoods != nil {
-		for _, activity := range req.FeelGoods {
-			if !h.verifyActivityAuthorization(requestContext, user, activity, "feel_good", targetIRID) {
-				return false
-			}
-		}
-	}
-
 	return true
 }
 
@@ -165,18 +140,13 @@ func (h *DailyUpdateHandler) verifyActivityAuthorization(ctx context.Context, us
 			irID, err = h.repo.GetInviteIRID(ctx, activity.ID)
 		case "plan":
 			irID, err = h.repo.GetPlanIRID(ctx, activity.ID)
-		case "closing":
-			irID, err = h.repo.GetClosingIRID(ctx, activity.ID)
-		case "fg_invite":
-			irID, err = h.repo.GetFGInviteIRID(ctx, activity.ID)
-		case "feel_good":
-			irID, err = h.repo.GetFeelGoodIRID(ctx, activity.ID)
 		default:
 			return false
 		}
 		if err != nil {
 			return false
 		}
+		irID = utils.NormalizeIRID(irID)
 		// Require that the activity belongs to targetIRID for update/delete
 		if irID != targetIRID {
 			return false

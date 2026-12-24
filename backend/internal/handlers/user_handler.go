@@ -5,13 +5,13 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/middleware"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/models"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/services"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/utils"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type UserHandler struct {
@@ -29,6 +29,14 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 	var req models.CreateUserRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Prevent non-admin users from assigning the admin role
+	if currentUser.Role != "admin" && req.Role == "admin" {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": "Only administrators can assign the admin role",
+		})
 		return
 	}
 
@@ -108,6 +116,13 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 	var req models.UpdateUserRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if currentUser.Role != "admin" && req.Role == "admin" {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": "Only administrators can assign the admin role",
+		})
 		return
 	}
 
@@ -197,66 +212,58 @@ func (h *UserHandler) ListUsers(c *gin.Context) {
 	if query.Limit == 0 {
 		query.Limit = 20
 	}
-	if query.Limit > 100 {
-		query.Limit = 100
+	if query.Limit > models.MaxListLimit {
+		query.Limit = models.MaxListLimit
 	}
 
 	currentUser := GetCurrentUser(c)
 
-	// Admin can see all users, non-admin can only see themselves and downlines
-	if currentUser.Role != "admin" {
-		// For non-admin, fetch all users to build hierarchy
-		resp, err := h.service.ListUsers(c.Request.Context(), &models.ListUsersQuery{Page: 1, Limit: 1000})
+	// BR-07: hierarchy_root_id selects a person and all their descendants.
+	// Applied in SQL before search/pagination (see UserRepository.List), so
+	// totals and page counts are correct. Authorizing the root via the same
+	// CanAccessUser check as single-user access is sufficient: the subtree of
+	// an authorized root (self, or an existing downline) is always itself a
+	// subset of what the caller may already see, since the hierarchy is a
+	// tree — a downline's descendants are also the caller's downlines.
+	if query.HierarchyRootID != "" {
+		rootID, err := uuid.Parse(query.HierarchyRootID)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid hierarchy_root_id"})
+			return
+		}
+
+		rootUser, err := h.service.GetUserByID(c.Request.Context(), rootID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		if rootUser == nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "hierarchy_root_id not found"})
+			return
+		}
+		if !h.authz.CanAccessUser(c.Request.Context(), currentUser, rootUser) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			return
+		}
+
+		resp, err := h.service.ListUsers(c.Request.Context(), &query)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
 
-		// Filter to only include users that current user can access
-		filtered := []models.User{*currentUser}
-		downlineMap := make(map[uuid.UUID]bool)
-		buildDownlineMap(currentUser.ID, resp.Data, downlineMap)
-
-		for _, user := range resp.Data {
-			if user.ID != currentUser.ID && downlineMap[user.ID] {
-				filtered = append(filtered, user)
-			}
-		}
-
-		// Apply search filter to accessible users
-		var searchFiltered []models.User
-		if query.Search != "" {
-			searchLower := strings.ToLower(query.Search)
-			for _, user := range filtered {
-				if strings.Contains(strings.ToLower(user.Name), searchLower) ||
-					strings.Contains(strings.ToLower(user.Email), searchLower) ||
-					strings.Contains(strings.ToLower(user.IRID), searchLower) {
-					searchFiltered = append(searchFiltered, user)
-				}
-			}
-		} else {
-			searchFiltered = filtered
-		}
-
-		// Paginate the search-filtered results
-		total := int64(len(searchFiltered))
-		offset := (query.Page - 1) * query.Limit
-		end := offset + query.Limit
-		if offset >= len(searchFiltered) {
-			searchFiltered = []models.User{}
-		} else if end >= len(searchFiltered) {
-			searchFiltered = searchFiltered[offset:]
-		} else {
-			searchFiltered = searchFiltered[offset:end]
-		}
-
-		c.JSON(http.StatusOK, models.ListUsersResponse{
-			Data:  searchFiltered,
-			Total: total,
-			Page:  query.Page,
-			Limit: query.Limit,
-		})
+		c.JSON(http.StatusOK, resp)
 		return
+	}
+
+	// Non-admin callers with no explicit root: scope to self + all descendants
+	// via the same recursive-hierarchy path used above. This reuses repo.List's
+	// SQL-side status/search/pagination filtering and unbounded COUNT(*),
+	// fixing two bugs the old in-memory fetch-1000-and-filter approach had:
+	// it ignored query.Status entirely, and it silently capped the hierarchy
+	// at 1000 fetched rows instead of computing it in the database.
+	if currentUser.Role != "admin" {
+		query.HierarchyRootID = currentUser.ID.String()
 	}
 
 	resp, err := h.service.ListUsers(c.Request.Context(), &query)
@@ -342,15 +349,6 @@ func (h *UserHandler) SetPassword(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "password set"})
-}
-
-func buildDownlineMap(userID uuid.UUID, allUsers []models.User, downlineMap map[uuid.UUID]bool) {
-	for _, user := range allUsers {
-		if user.UplineID != nil && *user.UplineID == userID {
-			downlineMap[user.ID] = true
-			buildDownlineMap(user.ID, allUsers, downlineMap)
-		}
-	}
 }
 
 func GetCurrentUser(c *gin.Context) *models.User {

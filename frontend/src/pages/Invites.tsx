@@ -1,12 +1,15 @@
-import { useState, useMemo, useRef, useEffect } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../hooks/useAuth'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import api from '../services/api'
 import { getErrorMessage } from '../services/errors'
-import type { User, Info, Invite } from '../types/auth'
-import { Plus, Edit2, Trash2, Search, ChevronLeft, ChevronRight, Loader2, AlertCircle, Eye, ChevronDown } from 'lucide-react'
+import type { User, Info, Invite, Plan } from '../types/auth'
+import { Plus, Edit2, Trash2, Search, ChevronLeft, ChevronRight, Loader2, AlertCircle, Eye } from 'lucide-react'
 import { DateFilter } from '../components/DateFilter'
+import { OwnerPicker } from '../components/OwnerPicker'
+import { CreatePlanModal } from '../components/CreatePlanModal'
+import { EditPlanModal } from '../components/EditPlanModal'
 import { getDateRangeForPreset, type DatePreset } from '../utils/dates'
 
 const toApiTime = (time: string) => {
@@ -41,8 +44,6 @@ export const Invites = () => {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [selectedOwnerIrId, setSelectedOwnerIrId] = useState<string | 'all'>('all')
-  const [ownerSearchInput, setOwnerSearchInput] = useState('')
-  const [showOwnerDropdown, setShowOwnerDropdown] = useState(false)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [editingInvite, setEditingInvite] = useState<Invite | null>(null)
   const [viewingInvite, setViewingInvite] = useState<Invite | null>(null)
@@ -50,25 +51,15 @@ export const Invites = () => {
   const [createError, setCreateError] = useState<string | null>(null)
   const [updateError, setUpdateError] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [creatingPlanForInvite, setCreatingPlanForInvite] = useState<Invite | null>(null)
+  const [editingPlanForInvite, setEditingPlanForInvite] = useState<Invite | null>(null)
+  const [createPlanError, setCreatePlanError] = useState<string | null>(null)
+  const [updatePlanError, setUpdatePlanError] = useState<string | null>(null)
   const [datePreset, setDatePreset] = useState<DatePreset>('all')
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
 
   const limit = 20
-  const ownerDropdownRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (ownerDropdownRef.current && !ownerDropdownRef.current.contains(event.target as Node)) {
-        setShowOwnerDropdown(false)
-      }
-    }
-
-    if (showOwnerDropdown) {
-      document.addEventListener('mousedown', handleClickOutside)
-      return () => document.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [showOwnerDropdown])
 
   const dateRange = useMemo(() => {
     const range = getDateRangeForPreset(datePreset)
@@ -160,6 +151,55 @@ export const Invites = () => {
     },
   })
 
+  // BR-04: inline Create Plan / Edit Plan per Invite row.
+  const { data: planBeingEdited, isLoading: isLoadingPlanToEdit } = useQuery({
+    queryKey: ['plan-for-invite-edit', editingPlanForInvite?.plan_id],
+    queryFn: async () => {
+      const res = await api.get<Plan>(`/plans/${editingPlanForInvite!.plan_id}`)
+      return res.data
+    },
+    enabled: !!editingPlanForInvite?.plan_id,
+  })
+
+  const invalidatePlanRelatedQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ['invites'] })
+    queryClient.invalidateQueries({
+      predicate: (query) => typeof query.queryKey[0] === 'string' && (query.queryKey[0] as string).startsWith('plans'),
+    })
+    queryClient.invalidateQueries({ queryKey: ['users'] })
+  }
+
+  const createPlanMutation = useMutation({
+    mutationFn: async (req: any) => {
+      const endpoint = req.use_dkd ? '/plans/create-with-dkd' : '/plans'
+      const res = await api.post<Plan>(endpoint, req)
+      return res.data
+    },
+    onSuccess: () => {
+      invalidatePlanRelatedQueries()
+      setCreatingPlanForInvite(null)
+      setCreatePlanError(null)
+    },
+    onError: (error) => {
+      setCreatePlanError(getErrorMessage(error))
+    },
+  })
+
+  const updatePlanMutation = useMutation({
+    mutationFn: async (data: any) => {
+      const res = await api.put<Plan>(`/plans/${editingPlanForInvite!.plan_id}`, data)
+      return res.data
+    },
+    onSuccess: () => {
+      invalidatePlanRelatedQueries()
+      setEditingPlanForInvite(null)
+      setUpdatePlanError(null)
+    },
+    onError: (error) => {
+      setUpdatePlanError(getErrorMessage(error))
+    },
+  })
+
   const downlines = useMemo(() => {
     if (!allUsers || !currentUser) return new Set()
     const result = new Set<string>()
@@ -183,23 +223,9 @@ export const Invites = () => {
     return allUsers.filter((u) => u.id === currentUser.id || isDownline(u))
   }, [allUsers, currentUser])
 
-  const filteredOwners = useMemo(() => {
-    if (!ownerSearchInput) return getOwnersForActivitySelector
-    return getOwnersForActivitySelector.filter(
-      (u) => u.name.toLowerCase().includes(ownerSearchInput.toLowerCase()) || u.ir_id.includes(ownerSearchInput)
-    )
-  }, [getOwnersForActivitySelector, ownerSearchInput])
-
-  const selectedOwner = useMemo(() => {
-    if (selectedOwnerIrId === 'all') return null
-    return getOwnersForActivitySelector.find((u) => u.ir_id === selectedOwnerIrId)
-  }, [selectedOwnerIrId, getOwnersForActivitySelector])
-
-  const handleOwnerSelect = (irId: string | 'all') => {
+  const handleOwnerSelect = (irId: string) => {
     setSelectedOwnerIrId(irId)
     setPage(1)
-    setShowOwnerDropdown(false)
-    setOwnerSearchInput('')
   }
 
   const canCreateInvite = !!currentUser
@@ -272,52 +298,15 @@ export const Invites = () => {
           <div className="card-content border-b border-slate-200 dark:border-slate-700 space-y-4">
             <div>
               <label className="label text-sm">Activity Owner</label>
-              <div className="relative" ref={ownerDropdownRef}>
-                <button
-                  onClick={() => setShowOwnerDropdown(!showOwnerDropdown)}
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-left flex items-center justify-between bg-white dark:bg-slate-900 hover:bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <span className="text-slate-900 dark:text-white">
-                    {selectedOwnerIrId === 'all' ? 'All' : selectedOwner ? `${selectedOwner.name} (${selectedOwner.ir_id})` : 'Select owner'}
-                  </span>
-                  <ChevronDown size={18} className="text-slate-400" />
-                </button>
-
-                {showOwnerDropdown && (
-                  <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto">
-                    <div className="sticky top-0 bg-white dark:bg-slate-900 p-2 border-b border-slate-200 dark:border-slate-700">
-                      <input
-                        type="text"
-                        placeholder="Search by name or IR ID..."
-                        value={ownerSearchInput}
-                        onChange={(e) => setOwnerSearchInput(e.target.value)}
-                        className="input text-sm py-1"
-                      />
-                    </div>
-                    {currentUser?.role === 'admin' && (
-                      <button
-                        onClick={() => handleOwnerSelect('all')}
-                        className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 ${selectedOwnerIrId === 'all' ? 'bg-blue-50 text-blue-600 font-medium' : 'text-slate-900 dark:text-white'}`}
-                      >
-                        All
-                      </button>
-                    )}
-                    {filteredOwners.map((owner) => (
-                      <button
-                        key={owner.ir_id}
-                        onClick={() => handleOwnerSelect(owner.ir_id)}
-                        className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border-t border-slate-100 ${selectedOwnerIrId === owner.ir_id ? 'bg-blue-50 text-blue-600 font-medium' : 'text-slate-900 dark:text-white'}`}
-                      >
-                        <div className="font-medium">{owner.name}</div>
-                        <div className="text-xs text-slate-500 dark:text-slate-500">{owner.ir_id}</div>
-                      </button>
-                    ))}
-                    {filteredOwners.length === 0 && (
-                      <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-500 text-center">No owners found</div>
-                    )}
-                  </div>
-                )}
-              </div>
+              <OwnerPicker
+                value={selectedOwnerIrId}
+                onChange={handleOwnerSelect}
+                options={getOwnersForActivitySelector}
+                label="Activity Owner"
+                allOption={{ value: 'all', label: 'All' }}
+                placeholder="Select owner"
+              />
+            </div>
 
             <div className="border-t border-slate-200 dark:border-slate-700 pt-4">
               <DateFilter
@@ -340,7 +329,6 @@ export const Invites = () => {
                 className="input"
               />
             </div>
-            </div>
           </div>
 
           {error && (
@@ -361,15 +349,13 @@ export const Invites = () => {
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full">
+                <table className="w-full data-table">
                   <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Prospect Name</th>
                       <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Mode</th>
                       <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Meeting Date</th>
                       <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Meeting Time</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Status</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Remarks</th>
                       <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">IR ID</th>
                       <th className="px-6 py-3 text-right text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Actions</th>
                     </tr>
@@ -379,15 +365,37 @@ export const Invites = () => {
                       const info = allInfos?.find((i) => i.id === invite.info_id)
                       return (
                         <tr key={invite.id} className="hover:bg-slate-50 dark:bg-slate-800">
-                          <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{info?.prospect_name || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{invite.mode || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{invite.meeting_date || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{invite.meeting_time || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{invite.status || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400 max-w-xs truncate" title={invite.remarks || ''}>{invite.remarks || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{invite.ir_id}</td>
-                          <td className="px-6 py-4 text-right">
+                          <td data-label="Prospect Name" className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{info?.prospect_name || 'NA'}</td>
+                          <td data-label="Mode" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{invite.mode || 'NA'}</td>
+                          <td data-label="Meeting Date" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{invite.meeting_date || 'NA'}</td>
+                          <td data-label="Meeting Time" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{invite.meeting_time || 'NA'}</td>
+                          <td data-label="IR ID" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
+                            <span className="owner-stack">
+                              <span className="block font-medium text-slate-900 dark:text-white">{invite.ir_id}</span>
+                              {invite.owner_name && <span className="block text-xs text-slate-500 dark:text-slate-400">{invite.owner_name}</span>}
+                            </span>
+                          </td>
+                          <td data-label="Actions" className="px-6 py-4 text-right">
                             <div className="flex justify-end gap-2">
+                              {canEditInvite(invite) && (
+                                invite.plan_id ? (
+                                  <button
+                                    onClick={() => setEditingPlanForInvite(invite)}
+                                    className="px-3 py-1.5 text-sm rounded border border-blue-200 text-blue-600 hover:bg-blue-50"
+                                    title="Edit linked plan"
+                                  >
+                                    Edit Plan
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => setCreatingPlanForInvite(invite)}
+                                    className="px-3 py-1.5 text-sm rounded bg-blue-600 text-white hover:bg-blue-700"
+                                    title="Create a plan for this invite"
+                                  >
+                                    Create Plan
+                                  </button>
+                                )
+                              )}
                               <button
                                 onClick={() => setViewingInvite(invite)}
                                 className="p-2 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded text-slate-600 dark:text-slate-400"
@@ -502,6 +510,42 @@ export const Invites = () => {
           error={deleteError}
         />
       )}
+
+      {creatingPlanForInvite && (
+        <CreatePlanModal
+          onClose={() => {
+            setCreatingPlanForInvite(null)
+            setCreatePlanError(null)
+          }}
+          onSubmit={(data) => createPlanMutation.mutate(data)}
+          isLoading={createPlanMutation.isPending}
+          error={createPlanError}
+          users={getOwnersForActivitySelector}
+          invites={[]}
+          infos={allInfos || []}
+          currentUser={currentUser}
+          lockedInvite={{
+            invite: creatingPlanForInvite,
+            ownerIrId: creatingPlanForInvite.ir_id,
+            prospectName: allInfos?.find((i) => i.id === creatingPlanForInvite.info_id)?.prospect_name || 'Unknown',
+          }}
+        />
+      )}
+
+      {editingPlanForInvite && planBeingEdited && (
+        <EditPlanModal
+          plan={planBeingEdited}
+          onClose={() => {
+            setEditingPlanForInvite(null)
+            setUpdatePlanError(null)
+          }}
+          onSubmit={(data) => updatePlanMutation.mutate(data)}
+          isLoading={updatePlanMutation.isPending || isLoadingPlanToEdit}
+          error={updatePlanError}
+          users={getOwnersForActivitySelector}
+          currentUser={currentUser}
+        />
+      )}
     </DashboardLayout>
   )
 }
@@ -514,8 +558,8 @@ interface ViewInviteModalProps {
 
 const ViewInviteModal = ({ invite, info, onClose }: ViewInviteModalProps) => {
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Invite Details</h3>
         </div>
@@ -537,16 +581,8 @@ const ViewInviteModal = ({ invite, info, onClose }: ViewInviteModalProps) => {
             <p className="text-slate-700 dark:text-slate-300">{invite.meeting_time || 'NA'}</p>
           </div>
           <div>
-            <label className="label">Status</label>
-            <p className="text-slate-700 dark:text-slate-300">{invite.status || 'NA'}</p>
-          </div>
-          <div>
-            <label className="label">Remarks</label>
-            <p className="text-slate-700 dark:text-slate-300">{invite.remarks || 'NA'}</p>
-          </div>
-          <div>
             <label className="label">IR ID</label>
-            <p className="text-slate-700 dark:text-slate-300">{invite.ir_id}</p>
+            <p className="text-slate-700 dark:text-slate-300">{invite.ir_id}{invite.owner_name ? ` — ${invite.owner_name}` : ''}</p>
           </div>
           {invite.created_at && (
             <div>
@@ -583,10 +619,7 @@ interface CreateInviteModalProps {
 
 const CreateInviteModal = ({ onClose, onSubmit, isLoading, error, users, infos, currentUser }: CreateInviteModalProps) => {
   const [selectedOwnerId, setSelectedOwnerId] = useState<string>(currentUser?.id || '')
-  const [showOwnerDropdown, setShowOwnerDropdown] = useState(false)
-  const [ownerSearchInput, setOwnerSearchInput] = useState('')
   const [useDKD, setUseDKD] = useState(false)
-  const ownerDropdownRef = useRef<HTMLDivElement>(null)
   const [form, setForm] = useState({
     info_id: '',
     prospect_name: '',
@@ -595,32 +628,10 @@ const CreateInviteModal = ({ onClose, onSubmit, isLoading, error, users, infos, 
     meeting_date: '',
     meeting_time: '',
     mode: 'virtual',
-    status: '',
-    remarks: '',
   })
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (ownerDropdownRef.current && !ownerDropdownRef.current.contains(event.target as Node)) {
-        setShowOwnerDropdown(false)
-      }
-    }
-
-    if (showOwnerDropdown) {
-      document.addEventListener('mousedown', handleClickOutside)
-      return () => document.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [showOwnerDropdown])
 
   const selectedOwnerUser = users?.find((u) => u.id === selectedOwnerId)
   const isOwnerSelected = !!selectedOwnerUser
-
-  const filteredOwners = useMemo(() => {
-    if (!ownerSearchInput) return users || []
-    return (users || []).filter(
-      (u) => u.name.toLowerCase().includes(ownerSearchInput.toLowerCase()) || u.ir_id.includes(ownerSearchInput)
-    )
-  }, [users, ownerSearchInput])
 
   const authorizingOwners = useMemo(() => {
     if (!currentUser || !users) return []
@@ -639,13 +650,13 @@ const CreateInviteModal = ({ onClose, onSubmit, isLoading, error, users, infos, 
   }, [users, currentUser])
 
   const sortedOwners = useMemo(() => {
-    if (!currentUser) return filteredOwners
-    return filteredOwners.sort((a, b) => {
+    if (!currentUser) return authorizingOwners
+    return [...authorizingOwners].sort((a, b) => {
       if (a.id === currentUser.id) return -1
       if (b.id === currentUser.id) return 1
       return 0
     })
-  }, [filteredOwners, currentUser])
+  }, [authorizingOwners, currentUser])
 
   const availableInfos = useMemo(() => {
     if (!isOwnerSelected || !selectedOwnerUser) return []
@@ -655,8 +666,6 @@ const CreateInviteModal = ({ onClose, onSubmit, isLoading, error, users, infos, 
   const handleOwnerSelect = (userId: string) => {
     setSelectedOwnerId(userId)
     setForm({ ...form, info_id: '', prospect_name: '', phone: '', info_status: '' })
-    setShowOwnerDropdown(false)
-    setOwnerSearchInput('')
   }
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -674,8 +683,6 @@ const CreateInviteModal = ({ onClose, onSubmit, isLoading, error, users, infos, 
         mode: form.mode || 'virtual',
         meeting_date: form.meeting_date || undefined,
         meeting_time: toApiTime(form.meeting_time),
-        status: form.status,
-        remarks: form.remarks || undefined,
       }
       onSubmit(submitData)
     } else {
@@ -686,15 +693,14 @@ const CreateInviteModal = ({ onClose, onSubmit, isLoading, error, users, infos, 
         ...form,
         meeting_date: form.meeting_date || undefined,
         meeting_time: toApiTime(form.meeting_time),
-        remarks: form.remarks || undefined,
       }
       onSubmit(submitData)
     }
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Create Invite</h3>
         </div>
@@ -703,51 +709,15 @@ const CreateInviteModal = ({ onClose, onSubmit, isLoading, error, users, infos, 
             {error && <div className="text-red-600 text-sm">{error}</div>}
             <div>
               <label className="label">Activity Owner *</label>
-              <div className="relative" ref={ownerDropdownRef}>
-                <button
-                  type="button"
-                  onClick={() => setShowOwnerDropdown(!showOwnerDropdown)}
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-left flex items-center justify-between bg-white dark:bg-slate-900 hover:bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <span className="text-slate-900 dark:text-white">
-                    {selectedOwnerUser ? `${selectedOwnerUser.name}${selectedOwnerUser.id === currentUser?.id ? ' (Me)' : ''}` : 'Select owner'}
-                  </span>
-                  <ChevronDown size={18} className="text-slate-400" />
-                </button>
-
-                {showOwnerDropdown && (
-                  <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto">
-                    <div className="sticky top-0 bg-white dark:bg-slate-900 p-2 border-b border-slate-200 dark:border-slate-700">
-                      <input
-                        type="text"
-                        placeholder="Search by name or IR ID..."
-                        value={ownerSearchInput}
-                        onChange={(e) => setOwnerSearchInput(e.target.value)}
-                        className="input text-sm py-1"
-                      />
-                    </div>
-                    {sortedOwners
-                      .filter((u) => authorizingOwners.some((au) => au.id === u.id))
-                      .map((owner) => (
-                        <button
-                          key={owner.id}
-                          type="button"
-                          onClick={() => handleOwnerSelect(owner.id)}
-                          className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border-t border-slate-100 ${selectedOwnerId === owner.id ? 'bg-blue-50 text-blue-600 font-medium' : 'text-slate-900 dark:text-white'}`}
-                        >
-                          <div className="font-medium">
-                            {owner.name}
-                            {owner.id === currentUser?.id && ' (Me)'}
-                          </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-500">{owner.ir_id}</div>
-                        </button>
-                      ))}
-                    {sortedOwners.filter((u) => authorizingOwners.some((au) => au.id === u.id)).length === 0 && (
-                      <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-500 text-center">No owners found</div>
-                    )}
-                  </div>
-                )}
-              </div>
+              <OwnerPicker
+                value={selectedOwnerId}
+                onChange={handleOwnerSelect}
+                options={sortedOwners}
+                label="Activity Owner"
+                valueKey="id"
+                placeholder="Select owner"
+                currentUserId={currentUser?.id}
+              />
             </div>
 
             {isOwnerSelected && (
@@ -844,27 +814,6 @@ const CreateInviteModal = ({ onClose, onSubmit, isLoading, error, users, infos, 
                     className="input"
                   />
                 </div>
-                <div>
-                  <label className="label">Status</label>
-                  <input
-                    type="text"
-                    
-                    value={form.status}
-                    onChange={(e) => setForm({ ...form, status: e.target.value })}
-                    className="input"
-                    placeholder="Status"
-                  />
-                </div>
-                <div>
-                  <label className="label">Remarks</label>
-                  <textarea
-                    value={form.remarks}
-                    onChange={(e) => setForm({ ...form, remarks: e.target.value })}
-                    className="input"
-                    placeholder="Remarks"
-                    rows={3}
-                  />
-                </div>
               </>
             )}
           </div>
@@ -900,8 +849,6 @@ const EditInviteModal = ({ invite, onClose, onSubmit, isLoading, error, users, i
     meeting_date: invite.meeting_date || '',
     meeting_time: invite.meeting_time || '',
     mode: invite.mode || 'virtual',
-    status: invite.status,
-    remarks: invite.remarks || '',
   })
 
   const isAdmin = currentUser?.role === 'admin'
@@ -912,14 +859,13 @@ const EditInviteModal = ({ invite, onClose, onSubmit, isLoading, error, users, i
       ...form,
       meeting_date: form.meeting_date || undefined,
       meeting_time: toApiTime(form.meeting_time),
-      remarks: form.remarks || undefined,
     }
     onSubmit(submitData)
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Edit Invite</h3>
         </div>
@@ -972,40 +918,16 @@ const EditInviteModal = ({ invite, onClose, onSubmit, isLoading, error, users, i
                 className="input"
               />
             </div>
-            <div>
-              <label className="label">Status</label>
-              <input
-                type="text"
-                
-                value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value })}
-                className="input"
-              />
-            </div>
-            <div>
-              <label className="label">Remarks</label>
-              <textarea
-                value={form.remarks}
-                onChange={(e) => setForm({ ...form, remarks: e.target.value })}
-                className="input"
-                rows={3}
-              />
-            </div>
             {isAdmin && (
               <div>
                 <label className="label">IR ID</label>
-                <select
+                <OwnerPicker
                   value={form.ir_id}
-                  onChange={(e) => setForm({ ...form, ir_id: e.target.value })}
-                  className="input"
-                >
-                  <option value="">Select IR</option>
-                  {users?.map((u) => (
-                    <option key={u.id} value={u.ir_id}>
-                      {u.name} ({u.ir_id})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(ir_id) => setForm({ ...form, ir_id })}
+                  options={users}
+                  label="IR ID"
+                  placeholder="Select IR"
+                />
               </div>
             )}
           </div>
@@ -1033,8 +955,8 @@ interface DeleteConfirmModalProps {
 
 const DeleteConfirmModal = ({ info, onCancel, onConfirm, isLoading, error }: DeleteConfirmModalProps) => {
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-red-600">Delete Invite</h3>
         </div>

@@ -6,14 +6,11 @@ type DailyUpdateRequest struct {
 	Infos      []DailyUpdateActivityRequest `json:"infos"`
 	Invites    []DailyUpdateActivityRequest `json:"invites"`
 	Plans      []DailyUpdateActivityRequest `json:"plans"`
-	Closings   []DailyUpdateActivityRequest `json:"closings"`
-	FGInvites  []DailyUpdateActivityRequest `json:"fg_invites"`
-	FeelGoods  []DailyUpdateActivityRequest `json:"feel_goods"`
 }
 
 type DailyUpdateActivityRequest struct {
 	ID     string                 `json:"id"`     // Empty for new activities
-	Type   string                 `json:"type"`   // "info", "invite", "plan", "closing", "fg_invite", "feel_good"
+	Type   string                 `json:"type"`   // "info", "invite", "plan"
 	Action string                 `json:"action"` // "create", "update", "delete"
 	Data   map[string]interface{} `json:"data"`
 }
@@ -23,9 +20,6 @@ type DailyUpdateResponse struct {
 	Infos    []Info `json:"infos"`
 	Invites  []InviteResponse `json:"invites"`
 	Plans    []Plan `json:"plans"`
-	Closings []ClosingResponse `json:"closings"`
-	FGInvites []FGInviteResponse `json:"fg_invites"`
-	FeelGoods []FeelGoodResponse `json:"feel_goods"`
 }
 
 type DailyUpdateSummary struct {
@@ -33,9 +27,6 @@ type DailyUpdateSummary struct {
 	InfoCount int    `json:"info_count"`
 	InviteCount int  `json:"invite_count"`
 	PlanCount  int   `json:"plan_count"`
-	ClosingCount int `json:"closing_count"`
-	FGInviteCount int `json:"fg_invite_count"`
-	FeelGoodCount int `json:"feel_good_count"`
 	Total     int    `json:"total"`
 }
 

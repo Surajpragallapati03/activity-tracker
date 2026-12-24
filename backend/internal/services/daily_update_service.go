@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/models"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/repository"
+	"github.com/Surajpragallapati03/activity-tracker/backend/internal/utils"
 )
 
 type DailyUpdateService struct {
@@ -50,21 +51,6 @@ func (s *DailyUpdateService) GetDailyUpdate(ctx context.Context, irID string, da
 		return nil, err
 	}
 
-	closings, err := s.dailyUpdateRepo.GetClosingsForDate(ctx, irID, date)
-	if err != nil {
-		return nil, err
-	}
-
-	fgInvites, err := s.dailyUpdateRepo.GetFGInvitesForDate(ctx, irID, date)
-	if err != nil {
-		return nil, err
-	}
-
-	feelGoods, err := s.dailyUpdateRepo.GetFeelGoodsForDate(ctx, irID, date)
-	if err != nil {
-		return nil, err
-	}
-
 	// Handle nil slices
 	if infos == nil {
 		infos = []models.Info{}
@@ -75,24 +61,11 @@ func (s *DailyUpdateService) GetDailyUpdate(ctx context.Context, irID string, da
 	if plans == nil {
 		plans = []models.Plan{}
 	}
-	if closings == nil {
-		closings = []models.ClosingResponse{}
-	}
-	if fgInvites == nil {
-		fgInvites = []models.FGInviteResponse{}
-	}
-	if feelGoods == nil {
-		feelGoods = []models.FeelGoodResponse{}
-	}
-
 	return &models.DailyUpdateResponse{
-		Date:      date,
-		Infos:     infos,
-		Invites:   invites,
-		Plans:     plans,
-		Closings:  closings,
-		FGInvites: fgInvites,
-		FeelGoods: feelGoods,
+		Date:    date,
+		Infos:   infos,
+		Invites: invites,
+		Plans:   plans,
 	}, nil
 }
 
@@ -103,7 +76,7 @@ func (s *DailyUpdateService) SaveDailyUpdate(ctx context.Context, req *models.Da
 		return nil, fmt.Errorf("invalid date format, use YYYY-MM-DD")
 	}
 
-	targetIRID := req.TargetIRID
+	targetIRID := utils.NormalizeIRID(req.TargetIRID)
 	if targetIRID == "" {
 		targetIRID = currentUser.IRID
 	}
@@ -143,33 +116,6 @@ func (s *DailyUpdateService) SaveDailyUpdate(ctx context.Context, req *models.Da
 		}
 	}
 
-	if req.Closings != nil {
-		for _, activity := range req.Closings {
-			err := s.processClosing(ctx, tx, activity, req.Date)
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	if req.FGInvites != nil {
-		for _, activity := range req.FGInvites {
-			err := s.processFGInvite(ctx, tx, activity, req.Date)
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	if req.FeelGoods != nil {
-		for _, activity := range req.FeelGoods {
-			err := s.processFeelGood(ctx, tx, activity, currentUser, activityDate)
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-
 	// Commit transaction
 	err = tx.Commit(ctx)
 	if err != nil {
@@ -201,9 +147,19 @@ func (s *DailyUpdateService) createInfoInTx(ctx context.Context, tx pgx.Tx, acti
 		return errors.New("missing or invalid prospect_name")
 	}
 
-	status := extractOptionalString(data, "status")
-
 	response := extractOptionalString(data, "response")
+	if response == nil || *response == "" {
+		return errors.New("response is required")
+	}
+	if !isValidResponse(*response) {
+		return fmt.Errorf("invalid response: %s", *response)
+	}
+
+	status, err := resolveInfoStatus(*response, extractOptionalString(data, "status"))
+	if err != nil {
+		return err
+	}
+
 	phone := extractOptionalString(data, "phone")
 	remarks := extractOptionalString(data, "remarks")
 
@@ -211,7 +167,7 @@ func (s *DailyUpdateService) createInfoInTx(ctx context.Context, tx pgx.Tx, acti
 	query := `INSERT INTO infos (id, ir_id, prospect_name, phone, response, status, remarks, created_by, created_at, updated_at)
 	          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)`
 
-	_, err := tx.Exec(ctx, query, id, targetIRID, prospectName, phone, response, status, remarks, currentUser.ID, activityDate)
+	_, err = tx.Exec(ctx, query, id, targetIRID, prospectName, phone, *response, status, remarks, currentUser.ID, activityDate)
 	return err
 }
 
@@ -225,6 +181,12 @@ func (s *DailyUpdateService) updateInfoInTx(ctx context.Context, tx pgx.Tx, acti
 		return fmt.Errorf("invalid info id")
 	}
 
+	var existingResponse, existingStatus *string
+	err = tx.QueryRow(ctx, "SELECT response, status FROM infos WHERE id = $1", infoID).Scan(&existingResponse, &existingStatus)
+	if err != nil {
+		return fmt.Errorf("info not found")
+	}
+
 	updateClauses := []string{}
 	args := []interface{}{}
 	argNum := 1
@@ -233,7 +195,7 @@ func (s *DailyUpdateService) updateInfoInTx(ctx context.Context, tx pgx.Tx, acti
 
 	if IRID, ok := data["ir_id"].(string); ok && IRID != "" {
 		updateClauses = append(updateClauses, fmt.Sprintf("ir_id = $%d", argNum))
-		args = append(args, IRID)
+		args = append(args, utils.NormalizeIRID(IRID))
 		argNum++
 	}
 
@@ -243,21 +205,43 @@ func (s *DailyUpdateService) updateInfoInTx(ctx context.Context, tx pgx.Tx, acti
 		argNum++
 	}
 
-	if status, ok := data["status"].(string); ok && status != "" {
-		updateClauses = append(updateClauses, fmt.Sprintf("status = $%d", argNum))
-		args = append(args, status)
-		argNum++
+	newResponse := existingResponse
+	if respVal, ok := data["response"].(string); ok && respVal != "" {
+		if !isValidResponse(respVal) {
+			return fmt.Errorf("invalid response: %s", respVal)
+		}
+		newResponse = &respVal
 	}
+	if newResponse == nil {
+		return errors.New("response is required")
+	}
+	responseChanged := existingResponse == nil || *existingResponse != *newResponse
+
+	var status string
+	if statusVal, ok := data["status"].(string); ok && statusVal != "" {
+		if !models.IsValidInfoStatus(statusVal) {
+			return fmt.Errorf("invalid status: %s", statusVal)
+		}
+		status = statusVal
+	} else if responseChanged {
+		status = models.DefaultInfoStatusForResponse(*newResponse)
+	} else if existingStatus != nil && models.IsValidInfoStatus(*existingStatus) {
+		status = *existingStatus
+	} else {
+		status = models.DefaultInfoStatusForResponse(*newResponse)
+	}
+
+	updateClauses = append(updateClauses, fmt.Sprintf("response = $%d", argNum))
+	args = append(args, *newResponse)
+	argNum++
+
+	updateClauses = append(updateClauses, fmt.Sprintf("status = $%d", argNum))
+	args = append(args, status)
+	argNum++
 
 	if phone, ok := data["phone"]; ok {
 		updateClauses = append(updateClauses, fmt.Sprintf("phone = $%d", argNum))
 		args = append(args, phone)
-		argNum++
-	}
-
-	if response, ok := data["response"]; ok {
-		updateClauses = append(updateClauses, fmt.Sprintf("response = $%d", argNum))
-		args = append(args, response)
 		argNum++
 	}
 
@@ -309,8 +293,6 @@ func (s *DailyUpdateService) processInvite(ctx context.Context, tx pgx.Tx, activ
 func (s *DailyUpdateService) createInviteInTx(ctx context.Context, tx pgx.Tx, activity models.DailyUpdateActivityRequest, dailyUpdateDate string, currentUser *models.User, targetIRID string) error {
 	data := activity.Data
 
-	status := extractOptionalString(data, "status")
-
 	isDKD := false
 	if dkd, ok := data["isDKD"].(bool); ok {
 		isDKD = dkd
@@ -334,7 +316,7 @@ func (s *DailyUpdateService) createInviteInTx(ctx context.Context, tx pgx.Tx, ac
 		infoQuery := `INSERT INTO infos (id, ir_id, prospect_name, phone, response, status, remarks, created_by, created_at, updated_at)
 		              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())`
 
-		_, err := tx.Exec(ctx, infoQuery, infoUUID, irID, prospectName, phone, "A", "", nil, currentUser.ID)
+		_, err := tx.Exec(ctx, infoQuery, infoUUID, irID, prospectName, phone, "A", models.DefaultInfoStatusForResponse("A"), nil, currentUser.ID)
 		if err != nil {
 			return fmt.Errorf("failed to create info in DKD: %w", err)
 		}
@@ -356,6 +338,7 @@ func (s *DailyUpdateService) createInviteInTx(ctx context.Context, tx pgx.Tx, ac
 		if err != nil {
 			return fmt.Errorf("cannot get ir_id from info: %w", err)
 		}
+		irID = utils.NormalizeIRID(irID)
 
 		// Validate that the info belongs to targetIRID
 		if irID != targetIRID {
@@ -388,13 +371,12 @@ func (s *DailyUpdateService) createInviteInTx(ctx context.Context, tx pgx.Tx, ac
 	}
 
 	mode := extractOptionalString(data, "mode")
-	remarks := extractOptionalString(data, "remarks")
 
 	id := uuid.New()
-	query := `INSERT INTO invites (id, info_id, ir_id, meeting_date, meeting_time, mode, status, remarks, created_at, updated_at)
-	          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())`
+	query := `INSERT INTO invites (id, info_id, ir_id, meeting_date, meeting_time, mode, created_at, updated_at)
+	          VALUES ($1, $2, $3, $4, $5, $6, now(), now())`
 
-	_, err := tx.Exec(ctx, query, id, infoUUID, irID, meetingDate, meetingTime, mode, status, remarks)
+	_, err := tx.Exec(ctx, query, id, infoUUID, irID, meetingDate, meetingTime, mode)
 	return err
 }
 
@@ -413,12 +395,6 @@ func (s *DailyUpdateService) updateInviteInTx(ctx context.Context, tx pgx.Tx, ac
 	argNum := 1
 
 	data := activity.Data
-
-	if status, ok := data["status"].(string); ok && status != "" {
-		updateClauses = append(updateClauses, fmt.Sprintf("status = $%d", argNum))
-		args = append(args, status)
-		argNum++
-	}
 
 	if mdStr, ok := data["meeting_date"].(string); ok {
 		if mdStr == "" {
@@ -449,12 +425,6 @@ func (s *DailyUpdateService) updateInviteInTx(ctx context.Context, tx pgx.Tx, ac
 	if mode, ok := data["mode"]; ok {
 		updateClauses = append(updateClauses, fmt.Sprintf("mode = $%d", argNum))
 		args = append(args, mode)
-		argNum++
-	}
-
-	if remarks, ok := data["remarks"]; ok {
-		updateClauses = append(updateClauses, fmt.Sprintf("remarks = $%d", argNum))
-		args = append(args, remarks)
 		argNum++
 	}
 
@@ -532,8 +502,6 @@ func (s *DailyUpdateService) createPlanInTx(ctx context.Context, tx pgx.Tx, acti
 		return errors.New("missing or invalid expected_uvs")
 	}
 
-	status := extractOptionalString(data, "status")
-
 	remarks, ok := data["remarks"].(string)
 	if !ok {
 		remarks = ""
@@ -557,7 +525,7 @@ func (s *DailyUpdateService) createPlanInTx(ctx context.Context, tx pgx.Tx, acti
 		infoQuery := `INSERT INTO infos (id, ir_id, prospect_name, phone, response, status, remarks, created_by, created_at, updated_at)
 		              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())`
 
-		_, err := tx.Exec(ctx, infoQuery, infoID, irID, prospectName, phone, "A", "", nil, currentUser.ID)
+		_, err := tx.Exec(ctx, infoQuery, infoID, irID, prospectName, phone, "A", models.DefaultInfoStatusForResponse("A"), nil, currentUser.ID)
 		if err != nil {
 			return fmt.Errorf("failed to create info in DKD plan: %w", err)
 		}
@@ -568,10 +536,10 @@ func (s *DailyUpdateService) createPlanInTx(ctx context.Context, tx pgx.Tx, acti
 		if m, ok := data["mode"].(string); ok && m != "" {
 			mode = m
 		}
-		inviteQuery := `INSERT INTO invites (id, info_id, ir_id, mode, status, remarks, created_at, updated_at)
-		               VALUES ($1, $2, $3, $4, $5, $6, now(), now())`
+		inviteQuery := `INSERT INTO invites (id, info_id, ir_id, mode, created_at, updated_at)
+		               VALUES ($1, $2, $3, $4, now(), now())`
 
-		_, err = tx.Exec(ctx, inviteQuery, inviteUUID, infoID, irID, mode, "", nil)
+		_, err = tx.Exec(ctx, inviteQuery, inviteUUID, infoID, irID, mode)
 		if err != nil {
 			return fmt.Errorf("failed to create invite in DKD plan: %w", err)
 		}
@@ -593,6 +561,7 @@ func (s *DailyUpdateService) createPlanInTx(ctx context.Context, tx pgx.Tx, acti
 		if err != nil {
 			return fmt.Errorf("cannot get ir_id from invite: %w", err)
 		}
+		irID = utils.NormalizeIRID(irID)
 
 		// Validate that the invite belongs to targetIRID
 		if irID != targetIRID {
@@ -610,10 +579,10 @@ func (s *DailyUpdateService) createPlanInTx(ctx context.Context, tx pgx.Tx, acti
 	}
 
 	id := uuid.New()
-	query := `INSERT INTO plans (id, invite_id, ir_id, ul1, ul2, quoted_amount, expected_uvs, status, remarks, pipeline_status, created_at, updated_at)
-	          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)`
+	query := `INSERT INTO plans (id, invite_id, ir_id, ul1, ul2, quoted_amount, expected_uvs, remarks, pipeline_status, created_at, updated_at)
+	          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`
 
-	_, err := tx.Exec(ctx, query, id, inviteUUID, irID, ul1, ul2, quotedAmount, expectedUVs, status, remarks, pipelineStatus, activityDate)
+	_, err := tx.Exec(ctx, query, id, inviteUUID, irID, ul1, ul2, quotedAmount, expectedUVs, remarks, pipelineStatus, activityDate)
 	if err != nil {
 		return err
 	}
@@ -665,12 +634,6 @@ func (s *DailyUpdateService) updatePlanInTx(ctx context.Context, tx pgx.Tx, acti
 		argNum++
 	}
 
-	if status, ok := data["status"].(string); ok && status != "" {
-		updateClauses = append(updateClauses, fmt.Sprintf("status = $%d", argNum))
-		args = append(args, status)
-		argNum++
-	}
-
 	if remarks, ok := data["remarks"].(string); ok {
 		updateClauses = append(updateClauses, fmt.Sprintf("remarks = $%d", argNum))
 		args = append(args, remarks)
@@ -706,408 +669,6 @@ func (s *DailyUpdateService) deletePlanInTx(ctx context.Context, tx pgx.Tx, acti
 	}
 
 	_, err = tx.Exec(ctx, "DELETE FROM plans WHERE id = $1", planID)
-	return err
-}
-
-func (s *DailyUpdateService) processClosing(ctx context.Context, tx pgx.Tx, activity models.DailyUpdateActivityRequest, dailyUpdateDate string) error {
-	switch activity.Action {
-	case "create":
-		return s.createClosingInTx(ctx, tx, activity, dailyUpdateDate)
-	case "update":
-		return s.updateClosingInTx(ctx, tx, activity)
-	case "delete":
-		return s.deleteClosingInTx(ctx, tx, activity)
-	default:
-		return fmt.Errorf("invalid action for closing: %s", activity.Action)
-	}
-}
-
-func (s *DailyUpdateService) createClosingInTx(ctx context.Context, tx pgx.Tx, activity models.DailyUpdateActivityRequest, dailyUpdateDate string) error {
-	data := activity.Data
-
-	planID, ok := data["plan_id"].(string)
-	if !ok {
-		return errors.New("missing or invalid plan_id")
-	}
-
-	status := extractOptionalString(data, "status")
-
-	planUUID, err := uuid.Parse(planID)
-	if err != nil {
-		return fmt.Errorf("invalid plan_id")
-	}
-
-	// Default closing_date to daily update date if not provided
-	var closingDate time.Time
-	if cdStr, ok := data["closing_date"].(string); ok && cdStr != "" {
-		cd, err := time.Parse("2006-01-02", cdStr)
-		if err != nil {
-			return fmt.Errorf("invalid closing_date format")
-		}
-		closingDate = cd
-	} else {
-		// Default to daily update date
-		cd, err := time.Parse("2006-01-02", dailyUpdateDate)
-		if err != nil {
-			return fmt.Errorf("invalid daily update date")
-		}
-		closingDate = cd
-	}
-
-	// Get ir_id from the plan record
-	var irID string
-	err = tx.QueryRow(ctx, "SELECT ir_id FROM plans WHERE id = $1", planUUID).Scan(&irID)
-	if err != nil {
-		return fmt.Errorf("cannot get ir_id from plan: %w", err)
-	}
-
-	remarks := extractOptionalString(data, "remarks")
-
-	id := uuid.New()
-	query := `INSERT INTO closings (id, plan_id, ir_id, closing_date, status, remarks, created_at, updated_at)
-	          VALUES ($1, $2, $3, $4, $5, $6, now(), now())`
-
-	_, err = tx.Exec(ctx, query, id, planUUID, irID, closingDate, status, remarks)
-	return err
-}
-
-func (s *DailyUpdateService) updateClosingInTx(ctx context.Context, tx pgx.Tx, activity models.DailyUpdateActivityRequest) error {
-	if activity.ID == "" {
-		return errors.New("id required for update")
-	}
-
-	closingID, err := uuid.Parse(activity.ID)
-	if err != nil {
-		return fmt.Errorf("invalid closing id")
-	}
-
-	updateClauses := []string{}
-	args := []interface{}{}
-	argNum := 1
-
-	data := activity.Data
-
-	if cdStr, ok := data["closing_date"].(string); ok && cdStr != "" {
-		cd, err := time.Parse("2006-01-02", cdStr)
-		if err == nil {
-			updateClauses = append(updateClauses, fmt.Sprintf("closing_date = $%d", argNum))
-			args = append(args, cd)
-			argNum++
-		}
-	}
-
-	if status, ok := data["status"].(string); ok && status != "" {
-		updateClauses = append(updateClauses, fmt.Sprintf("status = $%d", argNum))
-		args = append(args, status)
-		argNum++
-	}
-
-	if remarks, ok := data["remarks"]; ok {
-		updateClauses = append(updateClauses, fmt.Sprintf("remarks = $%d", argNum))
-		args = append(args, remarks)
-		argNum++
-	}
-
-	if len(updateClauses) == 0 {
-		return nil
-	}
-
-	updateClauses = append(updateClauses, fmt.Sprintf("updated_at = now()"))
-	args = append(args, closingID)
-
-	query := fmt.Sprintf("UPDATE closings SET %s WHERE id = $%d", buildUpdateClause(updateClauses), argNum)
-	_, err = tx.Exec(ctx, query, args...)
-	return err
-}
-
-func (s *DailyUpdateService) deleteClosingInTx(ctx context.Context, tx pgx.Tx, activity models.DailyUpdateActivityRequest) error {
-	if activity.ID == "" {
-		return errors.New("id required for delete")
-	}
-
-	closingID, err := uuid.Parse(activity.ID)
-	if err != nil {
-		return fmt.Errorf("invalid closing id")
-	}
-
-	_, err = tx.Exec(ctx, "DELETE FROM closings WHERE id = $1", closingID)
-	return err
-}
-
-func (s *DailyUpdateService) processFGInvite(ctx context.Context, tx pgx.Tx, activity models.DailyUpdateActivityRequest, dailyUpdateDate string) error {
-	switch activity.Action {
-	case "create":
-		return s.createFGInviteInTx(ctx, tx, activity, dailyUpdateDate)
-	case "update":
-		return s.updateFGInviteInTx(ctx, tx, activity)
-	case "delete":
-		return s.deleteFGInviteInTx(ctx, tx, activity)
-	default:
-		return fmt.Errorf("invalid action for fg_invite: %s", activity.Action)
-	}
-}
-
-func (s *DailyUpdateService) createFGInviteInTx(ctx context.Context, tx pgx.Tx, activity models.DailyUpdateActivityRequest, dailyUpdateDate string) error {
-	data := activity.Data
-
-	closingID, ok := data["closing_id"].(string)
-	if !ok {
-		return errors.New("missing or invalid closing_id")
-	}
-
-	status := extractOptionalString(data, "status")
-
-	closingUUID, err := uuid.Parse(closingID)
-	if err != nil {
-		return fmt.Errorf("invalid closing_id")
-	}
-
-	var meetingDate *time.Time
-	var meetingTime *time.Time
-
-	// Default meeting_date to daily update date if not provided
-	if mdStr, ok := data["meeting_date"].(string); ok && mdStr != "" {
-		md, err := time.Parse("2006-01-02", mdStr)
-		if err == nil {
-			meetingDate = &md
-		}
-	} else {
-		// Default to daily update date
-		md, err := time.Parse("2006-01-02", dailyUpdateDate)
-		if err == nil {
-			meetingDate = &md
-		}
-	}
-
-	if mtStr, ok := data["meeting_time"].(string); ok && mtStr != "" {
-		mt, err := time.Parse("15:04:05", mtStr)
-		if err == nil {
-			meetingTime = &mt
-		}
-	}
-
-	// Get ir_id from the closing record
-	var irID string
-	err = tx.QueryRow(ctx, "SELECT ir_id FROM closings WHERE id = $1", closingUUID).Scan(&irID)
-	if err != nil {
-		return fmt.Errorf("cannot get ir_id from closing: %w", err)
-	}
-
-	mode := extractOptionalString(data, "mode")
-	remarks := extractOptionalString(data, "remarks")
-
-	id := uuid.New()
-	query := `INSERT INTO fg_invites (id, closing_id, ir_id, meeting_date, meeting_time, mode, status, remarks, created_at, updated_at)
-	          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())`
-
-	_, err = tx.Exec(ctx, query, id, closingUUID, irID, meetingDate, meetingTime, mode, status, remarks)
-	return err
-}
-
-func (s *DailyUpdateService) updateFGInviteInTx(ctx context.Context, tx pgx.Tx, activity models.DailyUpdateActivityRequest) error {
-	if activity.ID == "" {
-		return errors.New("id required for update")
-	}
-
-	fgInviteID, err := uuid.Parse(activity.ID)
-	if err != nil {
-		return fmt.Errorf("invalid fg_invite id")
-	}
-
-	updateClauses := []string{}
-	args := []interface{}{}
-	argNum := 1
-
-	data := activity.Data
-
-	if status, ok := data["status"].(string); ok && status != "" {
-		updateClauses = append(updateClauses, fmt.Sprintf("status = $%d", argNum))
-		args = append(args, status)
-		argNum++
-	}
-
-	if mdStr, ok := data["meeting_date"].(string); ok {
-		if mdStr == "" {
-			updateClauses = append(updateClauses, fmt.Sprintf("meeting_date = NULL"))
-		} else {
-			md, err := time.Parse("2006-01-02", mdStr)
-			if err == nil {
-				updateClauses = append(updateClauses, fmt.Sprintf("meeting_date = $%d", argNum))
-				args = append(args, md)
-				argNum++
-			}
-		}
-	}
-
-	if mtStr, ok := data["meeting_time"].(string); ok {
-		if mtStr == "" {
-			updateClauses = append(updateClauses, fmt.Sprintf("meeting_time = NULL"))
-		} else {
-			mt, err := time.Parse("15:04:05", mtStr)
-			if err == nil {
-				updateClauses = append(updateClauses, fmt.Sprintf("meeting_time = $%d", argNum))
-				args = append(args, mt)
-				argNum++
-			}
-		}
-	}
-
-	if mode, ok := data["mode"]; ok {
-		updateClauses = append(updateClauses, fmt.Sprintf("mode = $%d", argNum))
-		args = append(args, mode)
-		argNum++
-	}
-
-	if remarks, ok := data["remarks"]; ok {
-		updateClauses = append(updateClauses, fmt.Sprintf("remarks = $%d", argNum))
-		args = append(args, remarks)
-		argNum++
-	}
-
-	if len(updateClauses) == 0 {
-		return nil
-	}
-
-	updateClauses = append(updateClauses, fmt.Sprintf("updated_at = now()"))
-	args = append(args, fgInviteID)
-
-	query := fmt.Sprintf("UPDATE fg_invites SET %s WHERE id = $%d", buildUpdateClause(updateClauses), argNum)
-	_, err = tx.Exec(ctx, query, args...)
-	return err
-}
-
-func (s *DailyUpdateService) deleteFGInviteInTx(ctx context.Context, tx pgx.Tx, activity models.DailyUpdateActivityRequest) error {
-	if activity.ID == "" {
-		return errors.New("id required for delete")
-	}
-
-	fgInviteID, err := uuid.Parse(activity.ID)
-	if err != nil {
-		return fmt.Errorf("invalid fg_invite id")
-	}
-
-	_, err = tx.Exec(ctx, "DELETE FROM fg_invites WHERE id = $1", fgInviteID)
-	return err
-}
-
-func (s *DailyUpdateService) processFeelGood(ctx context.Context, tx pgx.Tx, activity models.DailyUpdateActivityRequest, currentUser *models.User, activityDate time.Time) error {
-	switch activity.Action {
-	case "create":
-		return s.createFeelGoodInTx(ctx, tx, activity, activityDate)
-	case "update":
-		return s.updateFeelGoodInTx(ctx, tx, activity)
-	case "delete":
-		return s.deleteFeelGoodInTx(ctx, tx, activity)
-	default:
-		return fmt.Errorf("invalid action for feel_good: %s", activity.Action)
-	}
-}
-
-func (s *DailyUpdateService) createFeelGoodInTx(ctx context.Context, tx pgx.Tx, activity models.DailyUpdateActivityRequest, activityDate time.Time) error {
-	data := activity.Data
-
-	fgInviteID, ok := data["fg_invite_id"].(string)
-	if !ok {
-		return errors.New("missing or invalid fg_invite_id")
-	}
-
-	ul1, ok := data["ul1"].(string)
-	if !ok {
-		return errors.New("missing or invalid ul1")
-	}
-
-	ul2, ok := data["ul2"].(string)
-	if !ok {
-		return errors.New("missing or invalid ul2")
-	}
-
-	status := extractOptionalString(data, "status")
-
-	fgInviteUUID, err := uuid.Parse(fgInviteID)
-	if err != nil {
-		return fmt.Errorf("invalid fg_invite_id")
-	}
-
-	// Get ir_id from the fg_invite record
-	var irID string
-	err = tx.QueryRow(ctx, "SELECT ir_id FROM fg_invites WHERE id = $1", fgInviteUUID).Scan(&irID)
-	if err != nil {
-		return fmt.Errorf("cannot get ir_id from fg_invite: %w", err)
-	}
-
-	remarks := extractOptionalString(data, "remarks")
-
-	id := uuid.New()
-	query := `INSERT INTO feel_goods (id, fg_invite_id, ir_id, ul1, ul2, status, remarks, created_at, updated_at)
-	          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)`
-
-	_, err = tx.Exec(ctx, query, id, fgInviteUUID, irID, ul1, ul2, status, remarks, activityDate)
-	return err
-}
-
-func (s *DailyUpdateService) updateFeelGoodInTx(ctx context.Context, tx pgx.Tx, activity models.DailyUpdateActivityRequest) error {
-	if activity.ID == "" {
-		return errors.New("id required for update")
-	}
-
-	feelGoodID, err := uuid.Parse(activity.ID)
-	if err != nil {
-		return fmt.Errorf("invalid feel_good id")
-	}
-
-	updateClauses := []string{}
-	args := []interface{}{}
-	argNum := 1
-
-	data := activity.Data
-
-	if ul1, ok := data["ul1"].(string); ok && ul1 != "" {
-		updateClauses = append(updateClauses, fmt.Sprintf("ul1 = $%d", argNum))
-		args = append(args, ul1)
-		argNum++
-	}
-
-	if ul2, ok := data["ul2"].(string); ok && ul2 != "" {
-		updateClauses = append(updateClauses, fmt.Sprintf("ul2 = $%d", argNum))
-		args = append(args, ul2)
-		argNum++
-	}
-
-	if status, ok := data["status"].(string); ok && status != "" {
-		updateClauses = append(updateClauses, fmt.Sprintf("status = $%d", argNum))
-		args = append(args, status)
-		argNum++
-	}
-
-	if remarks, ok := data["remarks"]; ok {
-		updateClauses = append(updateClauses, fmt.Sprintf("remarks = $%d", argNum))
-		args = append(args, remarks)
-		argNum++
-	}
-
-	if len(updateClauses) == 0 {
-		return nil
-	}
-
-	updateClauses = append(updateClauses, fmt.Sprintf("updated_at = now()"))
-	args = append(args, feelGoodID)
-
-	query := fmt.Sprintf("UPDATE feel_goods SET %s WHERE id = $%d", buildUpdateClause(updateClauses), argNum)
-	_, err = tx.Exec(ctx, query, args...)
-	return err
-}
-
-func (s *DailyUpdateService) deleteFeelGoodInTx(ctx context.Context, tx pgx.Tx, activity models.DailyUpdateActivityRequest) error {
-	if activity.ID == "" {
-		return errors.New("id required for delete")
-	}
-
-	feelGoodID, err := uuid.Parse(activity.ID)
-	if err != nil {
-		return fmt.Errorf("invalid feel_good id")
-	}
-
-	_, err = tx.Exec(ctx, "DELETE FROM feel_goods WHERE id = $1", feelGoodID)
 	return err
 }
 

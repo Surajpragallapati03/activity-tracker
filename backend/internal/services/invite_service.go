@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/models"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/repository"
+	"github.com/Surajpragallapati03/activity-tracker/backend/internal/utils"
 )
 
 type InviteService struct {
@@ -38,7 +39,6 @@ func (s *InviteService) CreateInvite(ctx context.Context, req *models.CreateInvi
 	normalizedMeetingDate := normalizeOptionalString(req.MeetingDate)
 	normalizedMeetingTime := normalizeOptionalString(req.MeetingTime)
 	normalizedMode := normalizeOptionalString(req.Mode)
-	normalizedRemarks := normalizeOptionalString(req.Remarks)
 
 	if normalizedMode != nil && !isValidMode(*normalizedMode) {
 		return nil, fmt.Errorf("invalid mode: %s", *normalizedMode)
@@ -81,8 +81,6 @@ func (s *InviteService) CreateInvite(ctx context.Context, req *models.CreateInvi
 		MeetingDate: meetingDatePtr,
 		MeetingTime: meetingTimePtr,
 		Mode:        normalizedMode,
-		Status:      req.Status,
-		Remarks:     normalizedRemarks,
 	}
 
 	err = s.repo.Create(ctx, invite)
@@ -108,8 +106,6 @@ func (s *InviteService) UpdateInvite(ctx context.Context, id uuid.UUID, req *mod
 	normalizedMeetingDate := normalizeOptionalString(req.MeetingDate)
 	normalizedMeetingTime := normalizeOptionalString(req.MeetingTime)
 	normalizedMode := normalizeOptionalString(req.Mode)
-	normalizedStatus := normalizeOptionalString(req.Status)
-	normalizedRemarks := normalizeOptionalString(req.Remarks)
 
 	if normalizedMode != nil && !isValidMode(*normalizedMode) {
 		return nil, fmt.Errorf("invalid mode: %s", *normalizedMode)
@@ -137,8 +133,6 @@ func (s *InviteService) UpdateInvite(ctx context.Context, id uuid.UUID, req *mod
 		MeetingDate: meetingDatePtr,
 		MeetingTime: meetingTimePtr,
 		Mode:        normalizedMode,
-		Status:      normalizedStatus,
-		Remarks:     normalizedRemarks,
 	}
 
 	err := s.repo.Update(ctx, id, updates)
@@ -191,6 +185,8 @@ func (s *InviteService) ListInvites(ctx context.Context, query *models.ListInvit
 }
 
 func (s *InviteService) CreateInviteWithDKD(ctx context.Context, req *models.CreateInviteWithDKDRequest, currentUser *models.User, db *pgxpool.Pool) (*models.InviteWithInfoResponse, error) {
+	req.IRID = utils.NormalizeIRID(req.IRID)
+
 	// Parse and validate meeting date/time
 	normalizedMeetingDate := normalizeOptionalString(req.MeetingDate)
 	normalizedMeetingTime := normalizeOptionalString(req.MeetingTime)
@@ -213,6 +209,11 @@ func (s *InviteService) CreateInviteWithDKD(ctx context.Context, req *models.Cre
 		meetingTimePtr = &parsedTime
 	}
 
+	infoStatus, err := resolveInfoStatus("A", req.InfoStatus)
+	if err != nil {
+		return nil, err
+	}
+
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %v", err)
@@ -223,7 +224,7 @@ func (s *InviteService) CreateInviteWithDKD(ctx context.Context, req *models.Cre
 	infoID := uuid.New()
 	infoQuery := `INSERT INTO infos (id, ir_id, prospect_name, phone, response, status, remarks, created_by, created_at, updated_at)
 	              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())`
-	_, err = tx.Exec(ctx, infoQuery, infoID, req.IRID, req.ProspectName, req.Phone, "A", normalizeOptionalString(req.InfoStatus), nil, currentUser.ID)
+	_, err = tx.Exec(ctx, infoQuery, infoID, req.IRID, req.ProspectName, req.Phone, "A", infoStatus, nil, currentUser.ID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create info: %v", err)
 	}
@@ -236,9 +237,9 @@ func (s *InviteService) CreateInviteWithDKD(ctx context.Context, req *models.Cre
 		mode = *req.Mode
 	}
 
-	inviteQuery := `INSERT INTO invites (id, info_id, ir_id, meeting_date, meeting_time, mode, status, remarks, created_at, updated_at)
-	               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())`
-	_, err = tx.Exec(ctx, inviteQuery, inviteID, infoID, req.IRID, meetingDatePtr, meetingTimePtr, mode, req.Status, nil)
+	inviteQuery := `INSERT INTO invites (id, info_id, ir_id, meeting_date, meeting_time, mode, created_at, updated_at)
+	               VALUES ($1, $2, $3, $4, $5, $6, now(), now())`
+	_, err = tx.Exec(ctx, inviteQuery, inviteID, infoID, req.IRID, meetingDatePtr, meetingTimePtr, mode)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create invite: %v", err)
 	}
@@ -268,7 +269,7 @@ func (s *InviteService) CreateInviteWithDKD(ctx context.Context, req *models.Cre
 			ProspectName: req.ProspectName,
 			Phone:        req.Phone,
 			Response:     stringPtr("A"),
-			Status:       normalizeOptionalString(req.InfoStatus),
+			Status:       &infoStatus,
 		}
 	}
 

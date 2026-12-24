@@ -26,7 +26,31 @@ export interface Info {
   created_by: string
   created_at?: string
   updated_at?: string
+  owner_name?: string | null
 }
+
+// Canonical Info status values (BR-01). Response drives the default; the
+// user may manually override to any of these three.
+export const INFO_RESPONSE_OPTIONS = ['A', 'AB', 'B', 'BC', 'C'] as const
+
+export const INFO_STATUS_BY_RESPONSE: Record<string, string> = {
+  A: 'invite',
+  AB: 'invite',
+  B: 'preinvite',
+  BC: 'reinfo',
+  C: 'reinfo',
+}
+
+export const INFO_STATUS_LABELS: Record<string, string> = {
+  invite: 'Invite',
+  preinvite: 'Preinvite',
+  reinfo: 'Re Info / Bridging',
+}
+
+export const INFO_STATUS_OPTIONS = Object.keys(INFO_STATUS_LABELS)
+
+export const defaultInfoStatusForResponse = (response: string): string =>
+  INFO_STATUS_BY_RESPONSE[response] || ''
 
 export interface Invite {
   id: string
@@ -35,10 +59,10 @@ export interface Invite {
   meeting_date?: string | null
   meeting_time?: string | null
   mode: string
-  status: string
-  remarks?: string | null
   created_at?: string
   updated_at?: string
+  owner_name?: string | null
+  plan_id?: string | null
 }
 
 export interface Plan {
@@ -49,47 +73,11 @@ export interface Plan {
   ul2: string
   quoted_amount: string
   expected_uvs: number
-  status: string
   pipeline_status?: string
   remarks?: string | null
   created_at?: string
   updated_at?: string
-}
-
-export interface Closing {
-  id: string
-  plan_id: string
-  ir_id: string
-  closing_date?: string | null
-  status: string
-  remarks?: string | null
-  created_at?: string
-  updated_at?: string
-}
-
-export interface FGInvite {
-  id: string
-  closing_id: string
-  ir_id: string
-  meeting_date?: string | null
-  meeting_time?: string | null
-  mode: string
-  status: string
-  remarks?: string | null
-  created_at?: string
-  updated_at?: string
-}
-
-export interface FeelGood {
-  id: string
-  fg_invite_id: string
-  ir_id: string
-  ul1: string
-  ul2: string
-  status: string
-  remarks?: string | null
-  created_at?: string
-  updated_at?: string
+  owner_name?: string | null
 }
 
 export interface Tokens {

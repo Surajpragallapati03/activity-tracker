@@ -1,0 +1,4 @@
+-- No-op: the original free-text status values overwritten by 000014 are not
+-- recoverable from the database. There is nothing meaningful to restore here;
+-- recovery of pre-migration values depends on an operational backup, not an
+-- application archive feature.

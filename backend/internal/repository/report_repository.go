@@ -25,9 +25,6 @@ func (r *ReportRepository) CountActivities(ctx context.Context, irID string, sta
 			(SELECT COUNT(*) FROM infos WHERE ir_id = $1 AND created_at >= $2::date AND created_at < ($3::date + interval '1 day')) as infos,
 			(SELECT COUNT(*) FROM invites WHERE ir_id = $1 AND created_at >= $2::date AND created_at < ($3::date + interval '1 day')) as invites,
 			(SELECT COUNT(*) FROM plans WHERE ir_id = $1 AND created_at >= $2::date AND created_at < ($3::date + interval '1 day')) as plans,
-			(SELECT COUNT(*) FROM closings WHERE ir_id = $1 AND created_at >= $2::date AND created_at < ($3::date + interval '1 day')) as closings,
-			(SELECT COUNT(*) FROM fg_invites WHERE ir_id = $1 AND created_at >= $2::date AND created_at < ($3::date + interval '1 day')) as fg_invites,
-			(SELECT COUNT(*) FROM feel_goods WHERE ir_id = $1 AND created_at >= $2::date AND created_at < ($3::date + interval '1 day')) as feel_goods,
 			(SELECT COUNT(*) FROM plans WHERE ir_id = $1 AND pipeline_status = 'done' AND created_at >= $2::date AND created_at < ($3::date + interval '1 day')) as done,
 			(SELECT COUNT(*) FROM plans WHERE ir_id = $1 AND pipeline_status = 'kiv' AND created_at >= $2::date AND created_at < ($3::date + interval '1 day')) as kiv
 	`)
@@ -36,9 +33,6 @@ func (r *ReportRepository) CountActivities(ctx context.Context, irID string, sta
 		&counts.Infos,
 		&counts.Invites,
 		&counts.Plans,
-		&counts.Closings,
-		&counts.FGInvites,
-		&counts.FeelGoods,
 		&counts.Done,
 		&counts.KIV,
 	)
@@ -148,9 +142,6 @@ func (r *ReportRepository) CountActivitiesForMultipleIRs(ctx context.Context, ir
 			COUNT(DISTINCT CASE WHEN type = 'info' THEN id END) as infos,
 			COUNT(DISTINCT CASE WHEN type = 'invite' THEN id END) as invites,
 			COUNT(DISTINCT CASE WHEN type = 'plan' THEN id END) as plans,
-			COUNT(DISTINCT CASE WHEN type = 'closing' THEN id END) as closings,
-			COUNT(DISTINCT CASE WHEN type = 'fg_invite' THEN id END) as fg_invites,
-			COUNT(DISTINCT CASE WHEN type = 'feel_good' THEN id END) as feel_goods,
 			COUNT(DISTINCT CASE WHEN type = 'plan' AND status = 'done' THEN id END) as done,
 			COUNT(DISTINCT CASE WHEN type = 'plan' AND status = 'kiv' THEN id END) as kiv
 		FROM (
@@ -162,15 +153,6 @@ func (r *ReportRepository) CountActivitiesForMultipleIRs(ctx context.Context, ir
 			UNION ALL
 			SELECT id, 'plan', ir_id, created_at, pipeline_status FROM plans
 			WHERE ir_id = ANY($1) AND created_at >= $2::date AND created_at < ($3::date + interval '1 day')
-			UNION ALL
-			SELECT id, 'closing', ir_id, created_at, status FROM closings
-			WHERE ir_id = ANY($1) AND created_at >= $2::date AND created_at < ($3::date + interval '1 day')
-			UNION ALL
-			SELECT id, 'fg_invite', ir_id, created_at, '' FROM fg_invites
-			WHERE ir_id = ANY($1) AND created_at >= $2::date AND created_at < ($3::date + interval '1 day')
-			UNION ALL
-			SELECT id, 'feel_good', ir_id, created_at, '' FROM feel_goods
-			WHERE ir_id = ANY($1) AND created_at >= $2::date AND created_at < ($3::date + interval '1 day')
 		) activities
 	`
 
@@ -178,9 +160,6 @@ func (r *ReportRepository) CountActivitiesForMultipleIRs(ctx context.Context, ir
 		&counts.Infos,
 		&counts.Invites,
 		&counts.Plans,
-		&counts.Closings,
-		&counts.FGInvites,
-		&counts.FeelGoods,
 		&counts.Done,
 		&counts.KIV,
 	)

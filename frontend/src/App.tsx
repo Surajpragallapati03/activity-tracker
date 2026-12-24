@@ -5,9 +5,6 @@ import { Users } from './pages/Users'
 import { Infos } from './pages/Infos'
 import { Invites } from './pages/Invites'
 import { Plans } from './pages/Plans'
-import { Closings } from './pages/Closings'
-import { FGInvites } from './pages/FGInvites'
-import { FeelGoods } from './pages/FeelGoods'
 import { DailyUpdates } from './pages/DailyUpdates'
 import { PipelineUpdates } from './pages/PipelineUpdates'
 import { KIV } from './pages/KIV'
@@ -77,30 +74,6 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             <Plans />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/closings"
-        element={
-          <ProtectedRoute>
-            <Closings />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/fg-invites"
-        element={
-          <ProtectedRoute>
-            <FGInvites />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/feel-goods"
-        element={
-          <ProtectedRoute>
-            <FeelGoods />
           </ProtectedRoute>
         }
       />

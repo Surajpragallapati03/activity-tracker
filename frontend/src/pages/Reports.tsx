@@ -2,17 +2,15 @@ import { useState, useEffect, useMemo } from 'react'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import api from '../services/api'
 import { useAuth } from '../hooks/useAuth'
-import { useTelegramPipelineMessage } from '../hooks/useTelegramPipelineMessage'
-import { User, Download, Copy, Share2 } from 'lucide-react'
+import { User, Download } from 'lucide-react'
 import type { User as UserType } from '../types/auth'
+import { OwnerPicker } from '../components/OwnerPicker'
+import { VerticalPicker } from '../components/VerticalPicker'
 
 interface ActivityCounts {
   infos: number
   invites: number
   plans: number
-  closings: number
-  fg_invites: number
-  feel_goods: number
   done: number
   kiv: number
 }
@@ -303,7 +301,7 @@ export const Reports = () => {
     <div className="mt-6">
       <h4 className="font-semibold text-slate-900 dark:text-white mb-3">{title}</h4>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm text-slate-900 dark:text-slate-300">
+        <table className="w-full text-sm text-slate-900 dark:text-slate-300 data-table">
           <thead>
             <tr className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
               <th className="px-4 py-2 text-left font-semibold text-slate-900 dark:text-slate-200">Sl. No.</th>
@@ -316,18 +314,18 @@ export const Reports = () => {
           <tbody>
             {details.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-2 text-center text-slate-500 dark:text-slate-400">
+                <td colSpan={5} className="empty px-4 py-2 text-center text-slate-500 dark:text-slate-400">
                   No data
                 </td>
               </tr>
             ) : (
               details.map((detail, idx) => (
                 <tr key={idx} className="border-b border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700">
-                  <td className="px-4 py-2">{detail.sl_no}</td>
-                  <td className="px-4 py-2">{detail.ir_name}</td>
-                  <td className="px-4 py-2">{detail.prospect_name}</td>
-                  <td className="px-4 py-2 text-right font-medium">{detail.expected_uvs}</td>
-                  <td className="px-4 py-2 text-slate-600 dark:text-slate-400">{detail.remarks}</td>
+                  <td data-label="Sl. No." className="px-4 py-2">{detail.sl_no}</td>
+                  <td data-label="IR Name" className="px-4 py-2">{detail.ir_name}</td>
+                  <td data-label="Prospect Name" className="px-4 py-2">{detail.prospect_name}</td>
+                  <td data-label="Expected UVs" className="px-4 py-2 text-right font-medium">{detail.expected_uvs}</td>
+                  <td data-label="Remarks" className="px-4 py-2 text-slate-600 dark:text-slate-400">{detail.remarks}</td>
                 </tr>
               ))
             )}
@@ -341,43 +339,6 @@ export const Reports = () => {
       )}
     </div>
   )
-
-  const individualPipelineData = useMemo(() => {
-    if (!individualReport) return null
-    return {
-      sureshot: individualReport.sureshot_details,
-      strong: individualReport.strong_details,
-      tentative: individualReport.tentative_details,
-    }
-  }, [individualReport])
-
-  const teamPipelineData = useMemo(() => {
-    if (!teamReport) return null
-    const aggregated = {
-      sureshot: [] as PipelineDetail[],
-      strong: [] as PipelineDetail[],
-      tentative: [] as PipelineDetail[],
-    }
-    teamReport.pipeline_details.forEach((pipeline) => {
-      aggregated.sureshot.push(...pipeline.sureshot_details)
-      aggregated.strong.push(...pipeline.strong_details)
-      aggregated.tentative.push(...pipeline.tentative_details)
-    })
-    return aggregated
-  }, [teamReport])
-
-  const individualTelegramMessage = useTelegramPipelineMessage(individualPipelineData)
-  const teamTelegramMessage = useTelegramPipelineMessage(teamPipelineData)
-
-  const handleCopyMessage = (message: string) => {
-    navigator.clipboard.writeText(message)
-  }
-
-  const handleShareToTelegram = (message: string) => {
-    const encodedMessage = encodeURIComponent(message)
-    const url = `https://t.me/share/url?url=&text=${encodedMessage}`
-    window.open(url, '_blank')
-  }
 
   return (
     <DashboardLayout>
@@ -456,39 +417,26 @@ export const Reports = () => {
             {mode === 'individual' ? (
               <div>
                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Select User</label>
-                <select
+                <OwnerPicker
                   value={selectedUser}
-                  onChange={(e) => setSelectedUser(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="">Choose a user...</option>
-                  {accessibleUsers.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.name} ({user.ir_id})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedUser}
+                  options={accessibleUsers}
+                  label="Select User"
+                  valueKey="id"
+                  placeholder="Choose a user..."
+                  currentUserId={currentUser?.id}
+                />
               </div>
             ) : (
               <div>
                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Select Verticals</label>
-                <div className="space-y-2 max-h-40 overflow-y-auto border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 rounded-lg p-3">
-                  {accessibleUsers.length === 0 ? (
-                    <p className="text-sm text-slate-500 dark:text-slate-400">No users available</p>
-                  ) : (
-                    accessibleUsers.map((user) => (
-                      <label key={user.id} className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={selectedVerticals.includes(user.ir_id)}
-                          onChange={() => toggleVertical(user.ir_id)}
-                          className="w-4 h-4 rounded border-slate-300 dark:border-slate-500 accent-blue-600"
-                        />
-                        <span className="text-sm text-slate-700 dark:text-slate-300">{user.name} ({user.ir_id})</span>
-                      </label>
-                    ))
-                  )}
-                </div>
+                <VerticalPicker
+                  selected={selectedVerticals}
+                  onToggle={toggleVertical}
+                  options={accessibleUsers}
+                  label="Select Verticals"
+                  currentUserId={currentUser?.id}
+                />
               </div>
             )}
           </div>
@@ -531,30 +479,6 @@ export const Reports = () => {
               )}
             </div>
 
-            {/* Telegram Message */}
-            {individualTelegramMessage && (
-              <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 p-6">
-                <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Telegram Message</h3>
-                <div className="bg-slate-50 dark:bg-slate-800 rounded-lg p-4 mb-4 max-h-96 overflow-y-auto whitespace-pre-wrap break-words font-mono text-sm text-slate-900 dark:text-white">
-                  {individualTelegramMessage}
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => handleCopyMessage(individualTelegramMessage)}
-                    className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors flex items-center justify-center gap-2"
-                  >
-                    <Copy size={16} /> Copy Message
-                  </button>
-                  <button
-                    onClick={() => handleShareToTelegram(individualTelegramMessage)}
-                    className="flex-1 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 font-medium transition-colors flex items-center justify-center gap-2"
-                  >
-                    <Share2 size={16} /> Send to Telegram
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* Activity Summary */}
             <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 p-6">
               <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Activity Summary</h3>
@@ -562,9 +486,6 @@ export const Reports = () => {
                 <SummaryCard label="Infos" value={individualReport.activity_counts.infos} />
                 <SummaryCard label="Invites" value={individualReport.activity_counts.invites} />
                 <SummaryCard label="Plans" value={individualReport.activity_counts.plans} />
-                <SummaryCard label="Closings" value={individualReport.activity_counts.closings} />
-                <SummaryCard label="FG Invites" value={individualReport.activity_counts.fg_invites} />
-                <SummaryCard label="Feel Goods" value={individualReport.activity_counts.feel_goods} />
                 <SummaryCard label="Done" value={individualReport.activity_counts.done} />
                 <SummaryCard label="KIV" value={individualReport.activity_counts.kiv} />
               </div>
@@ -622,30 +543,6 @@ export const Reports = () => {
               )}
             </div>
 
-            {/* Telegram Message */}
-            {teamTelegramMessage && (
-              <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 p-6">
-                <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Telegram Message</h3>
-                <div className="bg-slate-50 dark:bg-slate-800 rounded-lg p-4 mb-4 max-h-96 overflow-y-auto whitespace-pre-wrap break-words font-mono text-sm text-slate-900 dark:text-white">
-                  {teamTelegramMessage}
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => handleCopyMessage(teamTelegramMessage)}
-                    className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors flex items-center justify-center gap-2"
-                  >
-                    <Copy size={16} /> Copy Message
-                  </button>
-                  <button
-                    onClick={() => handleShareToTelegram(teamTelegramMessage)}
-                    className="flex-1 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 font-medium transition-colors flex items-center justify-center gap-2"
-                  >
-                    <Share2 size={16} /> Send to Telegram
-                  </button>
-                </div>
-              </div>
-            )}
-
             {teamReport.verticals.map((vertical, idx) => (
               <div key={idx}>
                 {/* Vertical Header */}
@@ -668,9 +565,6 @@ export const Reports = () => {
                     <SummaryCard label="Infos" value={vertical.activity_counts.infos} />
                     <SummaryCard label="Invites" value={vertical.activity_counts.invites} />
                     <SummaryCard label="Plans" value={vertical.activity_counts.plans} />
-                    <SummaryCard label="Closings" value={vertical.activity_counts.closings} />
-                    <SummaryCard label="FG Invites" value={vertical.activity_counts.fg_invites} />
-                    <SummaryCard label="Feel Goods" value={vertical.activity_counts.feel_goods} />
                     <SummaryCard label="Done" value={vertical.activity_counts.done} />
                     <SummaryCard label="KIV" value={vertical.activity_counts.kiv} />
                   </div>
