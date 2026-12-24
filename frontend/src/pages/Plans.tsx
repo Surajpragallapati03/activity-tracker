@@ -1,12 +1,13 @@
-import { useState, useMemo, useRef, useEffect } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../hooks/useAuth'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import api from '../services/api'
 import { getErrorMessage } from '../services/errors'
 import type { User, Info, Invite, Plan } from '../types/auth'
-import { Plus, Edit2, Trash2, Search, ChevronLeft, ChevronRight, Loader2, AlertCircle, Eye, ChevronDown } from 'lucide-react'
+import { Plus, Edit2, Trash2, Search, ChevronLeft, ChevronRight, Loader2, AlertCircle, Eye } from 'lucide-react'
 import { DateFilter } from '../components/DateFilter'
+import { OwnerPicker } from '../components/OwnerPicker'
 import { EditPlanModal } from '../components/EditPlanModal'
 import { CreatePlanModal } from '../components/CreatePlanModal'
 import { getDateRangeForPreset, type DatePreset } from '../utils/dates'
@@ -45,8 +46,6 @@ export const Plans = () => {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [selectedOwnerIrId, setSelectedOwnerIrId] = useState<string | 'all'>('all')
-  const [ownerSearchInput, setOwnerSearchInput] = useState('')
-  const [showOwnerDropdown, setShowOwnerDropdown] = useState(false)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [editingPlan, setEditingPlan] = useState<Plan | null>(null)
   const [viewingPlan, setViewingPlan] = useState<Plan | null>(null)
@@ -60,20 +59,6 @@ export const Plans = () => {
   const [selectedPipelineStatus, setSelectedPipelineStatus] = useState<string>('all')
 
   const limit = 20
-  const ownerDropdownRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (ownerDropdownRef.current && !ownerDropdownRef.current.contains(event.target as Node)) {
-        setShowOwnerDropdown(false)
-      }
-    }
-
-    if (showOwnerDropdown) {
-      document.addEventListener('mousedown', handleClickOutside)
-      return () => document.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [showOwnerDropdown])
 
   const dateRange = useMemo(() => {
     const range = getDateRangeForPreset(datePreset)
@@ -202,23 +187,9 @@ export const Plans = () => {
     return allUsers.filter((u) => u.id === currentUser.id || isDownline(u))
   }, [allUsers, currentUser])
 
-  const filteredOwners = useMemo(() => {
-    if (!ownerSearchInput) return getOwnersForActivitySelector
-    return getOwnersForActivitySelector.filter(
-      (u) => u.name.toLowerCase().includes(ownerSearchInput.toLowerCase()) || u.ir_id.includes(ownerSearchInput)
-    )
-  }, [getOwnersForActivitySelector, ownerSearchInput])
-
-  const selectedOwner = useMemo(() => {
-    if (selectedOwnerIrId === 'all') return null
-    return getOwnersForActivitySelector.find((u) => u.ir_id === selectedOwnerIrId)
-  }, [selectedOwnerIrId, getOwnersForActivitySelector])
-
-  const handleOwnerSelect = (irId: string | 'all') => {
+  const handleOwnerSelect = (irId: string) => {
     setSelectedOwnerIrId(irId)
     setPage(1)
-    setShowOwnerDropdown(false)
-    setOwnerSearchInput('')
   }
 
   const canCreatePlan = !!currentUser
@@ -296,52 +267,14 @@ export const Plans = () => {
           <div className="card-content border-b border-slate-200 dark:border-slate-700 space-y-4">
             <div>
               <label className="label text-sm">Activity Owner</label>
-              <div className="relative" ref={ownerDropdownRef}>
-                <button
-                  onClick={() => setShowOwnerDropdown(!showOwnerDropdown)}
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-left flex items-center justify-between bg-white dark:bg-slate-900 hover:bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <span className="text-slate-900 dark:text-white">
-                    {selectedOwnerIrId === 'all' ? 'All' : selectedOwner ? `${selectedOwner.name} (${selectedOwner.ir_id})` : 'Select owner'}
-                  </span>
-                  <ChevronDown size={18} className="text-slate-400" />
-                </button>
-
-                {showOwnerDropdown && (
-                  <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto">
-                    <div className="sticky top-0 bg-white dark:bg-slate-900 p-2 border-b border-slate-200 dark:border-slate-700">
-                      <input
-                        type="text"
-                        placeholder="Search by name or IR ID..."
-                        value={ownerSearchInput}
-                        onChange={(e) => setOwnerSearchInput(e.target.value)}
-                        className="input text-sm py-1"
-                      />
-                    </div>
-                    {currentUser?.role === 'admin' && (
-                      <button
-                        onClick={() => handleOwnerSelect('all')}
-                        className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 ${selectedOwnerIrId === 'all' ? 'bg-blue-50 text-blue-600 font-medium' : 'text-slate-900 dark:text-white'}`}
-                      >
-                        All
-                      </button>
-                    )}
-                    {filteredOwners.map((owner) => (
-                      <button
-                        key={owner.ir_id}
-                        onClick={() => handleOwnerSelect(owner.ir_id)}
-                        className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border-t border-slate-100 ${selectedOwnerIrId === owner.ir_id ? 'bg-blue-50 text-blue-600 font-medium' : 'text-slate-900 dark:text-white'}`}
-                      >
-                        <div className="font-medium">{owner.name}</div>
-                        <div className="text-xs text-slate-500 dark:text-slate-500">{owner.ir_id}</div>
-                      </button>
-                    ))}
-                    {filteredOwners.length === 0 && (
-                      <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-500 text-center">No owners found</div>
-                    )}
-                  </div>
-                )}
-              </div>
+              <OwnerPicker
+                value={selectedOwnerIrId}
+                onChange={handleOwnerSelect}
+                options={getOwnersForActivitySelector}
+                label="Activity Owner"
+                allOption={{ value: 'all', label: 'All' }}
+                placeholder="Select owner"
+              />
             </div>
 
             <div className="border-t border-slate-200 dark:border-slate-700 pt-4">
@@ -401,7 +334,7 @@ export const Plans = () => {
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full">
+                <table className="w-full data-table">
                   <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Prospect Name</th>
@@ -420,17 +353,19 @@ export const Plans = () => {
                       const info = allInfos?.find((i) => i.id === invite?.info_id)
                       return (
                         <tr key={plan.id} className="hover:bg-slate-50 dark:bg-slate-800">
-                          <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{info?.prospect_name || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.ul1 || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.ul2 || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.quoted_amount || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.expected_uvs || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.pipeline_status || 'tentative'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
-                            <span className="block font-medium text-slate-900 dark:text-white">{plan.ir_id}</span>
-                            {plan.owner_name && <span className="block text-xs text-slate-500 dark:text-slate-400">{plan.owner_name}</span>}
+                          <td data-label="Prospect Name" className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{info?.prospect_name || 'NA'}</td>
+                          <td data-label="UL1" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.ul1 || 'NA'}</td>
+                          <td data-label="UL2" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.ul2 || 'NA'}</td>
+                          <td data-label="Quoted Amount" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.quoted_amount || 'NA'}</td>
+                          <td data-label="Expected UV" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.expected_uvs || 'NA'}</td>
+                          <td data-label="Pipeline" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.pipeline_status || 'tentative'}</td>
+                          <td data-label="IR ID" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
+                            <span className="owner-stack">
+                              <span className="block font-medium text-slate-900 dark:text-white">{plan.ir_id}</span>
+                              {plan.owner_name && <span className="block text-xs text-slate-500 dark:text-slate-400">{plan.owner_name}</span>}
+                            </span>
                           </td>
-                          <td className="px-6 py-4 text-right">
+                          <td data-label="Actions" className="px-6 py-4 text-right">
                             <div className="flex justify-end gap-2">
                               <button
                                 onClick={() => setViewingPlan(plan)}
@@ -562,8 +497,8 @@ interface ViewPlanModalProps {
 
 const ViewPlanModal = ({ plan, info, onClose }: ViewPlanModalProps) => {
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Plan Details</h3>
         </div>
@@ -633,8 +568,8 @@ interface DeleteConfirmModalProps {
 
 const DeleteConfirmModal = ({ info, onCancel, onConfirm, isLoading, error }: DeleteConfirmModalProps) => {
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-red-600">Delete Plan</h3>
         </div>

@@ -1,11 +1,19 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../hooks/useAuth'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import api from '../services/api'
 import type { User } from '../types/auth'
-import { Loader2, Edit2, Users, TrendingUp, Target } from 'lucide-react'
+import { Loader2, Edit2, Users, TrendingUp, Target, Clock, FileText, Calendar, ChevronRight } from 'lucide-react'
 import { getErrorMessage } from '../services/errors'
+
+const quickActions = [
+  { href: '/daily-updates', label: 'Daily Updates', description: 'Log today\'s activities', icon: Clock },
+  { href: '/infos', label: 'Infos', description: 'Manage prospect information', icon: FileText },
+  { href: '/invites', label: 'Invites', description: 'Manage prospect invites', icon: Calendar },
+  { href: '/pipeline-updates', label: 'Pipeline Updates', description: 'View pipeline metrics', icon: TrendingUp },
+]
 
 interface ListResponse {
   data: User[]
@@ -14,6 +22,7 @@ interface ListResponse {
 
 export const Dashboard = () => {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [isEditOpen, setIsEditOpen] = useState(false)
 
@@ -28,10 +37,10 @@ export const Dashboard = () => {
   })
 
   const { data: usersData, isLoading } = useQuery({
-    queryKey: ['users', 'summary'],
+    queryKey: ['users', 'summary', 'active'],
     queryFn: async () => {
       const res = await api.get<ListResponse>('/users', {
-        params: { page: 1, limit: 1000 },
+        params: { page: 1, limit: 1, status: 'active' },
       })
       return res.data
     },
@@ -50,95 +59,110 @@ export const Dashboard = () => {
           <p className="mt-1 text-slate-600 dark:text-slate-400">Here's an overview of your account.</p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          <div className="card bg-gradient-to-br from-blue-50 to-blue-50/50 dark:from-blue-950/20 dark:to-blue-950/10">
-            <div className="card-content space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-medium text-slate-600 dark:text-slate-400">System Count</h3>
-                <Users size={20} className="text-blue-600 dark:text-blue-400" />
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+          <div className="card">
+            <div className="card-content space-y-3">
+              <div className="w-10 h-10 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <Users size={20} />
               </div>
+              <h3 className="text-sm font-medium text-slate-600 dark:text-slate-400">System Count</h3>
               {isLoading ? (
                 <Loader2 size={24} className="animate-spin text-slate-400" />
               ) : (
-                <p className="text-4xl font-bold text-blue-600 dark:text-blue-400">{totalUsers}</p>
+                <p className="text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white">{totalUsers}</p>
               )}
             </div>
           </div>
 
-          <div className="card bg-gradient-to-br from-green-50 to-green-50/50 dark:from-green-950/20 dark:to-green-950/10">
-            <div className="card-content space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-medium text-slate-600 dark:text-slate-400">Plans Shown</h3>
-                <TrendingUp size={20} className="text-green-600 dark:text-green-400" />
+          <div className="card">
+            <div className="card-content space-y-3">
+              <div className="w-10 h-10 rounded-lg bg-purple-100 dark:bg-purple-950 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                <TrendingUp size={20} />
               </div>
+              <h3 className="text-sm font-medium text-slate-600 dark:text-slate-400">Plans Shown</h3>
               {isLoadingProfile ? (
                 <Loader2 size={24} className="animate-spin text-slate-400" />
               ) : (
-                <p className="text-4xl font-bold text-green-600 dark:text-green-400">{displayUser?.plans_shown ?? 0}</p>
+                <p className="text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white">{displayUser?.plans_shown ?? 0}</p>
               )}
             </div>
           </div>
 
-          <div className="card bg-gradient-to-br from-purple-50 to-purple-50/50 dark:from-purple-950/20 dark:to-purple-950/10">
-            <div className="card-content space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-medium text-slate-600 dark:text-slate-400">DRs Hit</h3>
-                <Target size={20} className="text-purple-600 dark:text-purple-400" />
+          <div className="card col-span-2 lg:col-span-1">
+            <div className="card-content space-y-3">
+              <div className="w-10 h-10 rounded-lg bg-green-100 dark:bg-green-950 text-green-600 dark:text-green-400 flex items-center justify-center">
+                <Target size={20} />
               </div>
+              <h3 className="text-sm font-medium text-slate-600 dark:text-slate-400">DRs Hit</h3>
               {isLoadingProfile ? (
                 <Loader2 size={24} className="animate-spin text-slate-400" />
               ) : (
-                <p className="text-4xl font-bold text-purple-600 dark:text-purple-400">{displayUser?.drs_hit ?? 0}</p>
+                <p className="text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white">{displayUser?.drs_hit ?? 0}</p>
               )}
             </div>
           </div>
         </div>
 
-        <div className="card">
-          <div className="card-header flex items-center justify-between">
-            <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Account Information</h3>
-            <button
-              onClick={() => setIsEditOpen(true)}
-              className="flex items-center gap-2 p-2 hover:bg-blue-50 dark:hover:bg-blue-950 rounded text-blue-600 dark:text-blue-400 transition-colors"
-            >
-              <Edit2 size={18} />
-              <span className="text-sm">Edit Profile</span>
-            </button>
+        <div className="grid grid-cols-1 min-[1150px]:grid-cols-[1.4fr_1fr] gap-4 sm:gap-6 items-start">
+          <div className="card">
+            <div className="card-header">
+              <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Quick actions</h3>
+            </div>
+            <div className="card-content grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {quickActions.map(({ href, label, description, icon: Icon }) => (
+                <button
+                  key={href}
+                  onClick={() => navigate(href)}
+                  className="flex items-center gap-3 p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950 text-left transition-colors"
+                >
+                  <div className="w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-900 text-blue-600 dark:text-blue-400 flex items-center justify-center flex-shrink-0">
+                    <Icon size={18} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-slate-900 dark:text-white">{label}</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{description}</div>
+                  </div>
+                  <ChevronRight size={18} className="text-slate-400 flex-shrink-0 hidden sm:block" />
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="card-content space-y-4">
-            {isLoadingProfile && (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 size={24} className="animate-spin text-slate-400" />
-              </div>
-            )}
-            {!isLoadingProfile && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <label className="label">Name</label>
-                  <p className="text-slate-700 dark:text-slate-300">{displayUser?.name}</p>
+
+          <div className="card">
+            <div className="card-header flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Account Information</h3>
+              <button
+                onClick={() => setIsEditOpen(true)}
+                className="flex items-center gap-2 p-2 hover:bg-blue-50 dark:hover:bg-blue-950 rounded text-blue-600 dark:text-blue-400 transition-colors"
+              >
+                <Edit2 size={18} />
+                <span className="text-sm">Edit Profile</span>
+              </button>
+            </div>
+            <div className="card-content">
+              {isLoadingProfile && (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 size={24} className="animate-spin text-slate-400" />
                 </div>
-                <div>
-                  <label className="label">Email</label>
-                  <p className="text-slate-700 dark:text-slate-300">{displayUser?.email}</p>
-                </div>
-                <div>
-                  <label className="label">IR ID</label>
-                  <p className="text-slate-700 dark:text-slate-300">{displayUser?.ir_id}</p>
-                </div>
-                <div>
-                  <label className="label">Phone</label>
-                  <p className="text-slate-700 dark:text-slate-300">{displayUser?.phone}</p>
-                </div>
-                <div>
-                  <label className="label">Role</label>
-                  <p className="text-slate-700 dark:text-slate-300 uppercase">{displayUser?.role}</p>
-                </div>
-                <div>
-                  <label className="label">Status</label>
-                  <p className="text-slate-700 dark:text-slate-300">{displayUser?.status}</p>
-                </div>
-              </div>
-            )}
+              )}
+              {!isLoadingProfile && (
+                <dl className="space-y-3">
+                  {[
+                    { label: 'Name', value: displayUser?.name },
+                    { label: 'Email', value: displayUser?.email },
+                    { label: 'IR ID', value: displayUser?.ir_id },
+                    { label: 'Phone', value: displayUser?.phone },
+                    { label: 'Role', value: displayUser?.role, uppercase: true },
+                    { label: 'Status', value: displayUser?.status },
+                  ].map(({ label, value, uppercase }) => (
+                    <div key={label} className="pt-3 border-t border-slate-200 dark:border-slate-700 first:border-t-0 first:pt-0">
+                      <dt className="text-xs text-slate-500 dark:text-slate-400">{label}</dt>
+                      <dd className={`font-medium text-slate-900 dark:text-white break-words ${uppercase ? 'uppercase' : ''}`}>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -194,8 +218,8 @@ const EditProfileModal = ({ user, onClose, onSuccess }: EditProfileModalProps) =
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Edit Profile</h3>
         </div>
@@ -220,7 +244,7 @@ const EditProfileModal = ({ user, onClose, onSuccess }: EditProfileModalProps) =
                 type="email"
                 required
                 value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                onChange={(e) => setForm({ ...form, email: e.target.value.toLowerCase() })}
                 className="input"
               />
             </div>

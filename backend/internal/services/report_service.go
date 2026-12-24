@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -119,9 +120,18 @@ func (s *ReportService) GetTeamReport(ctx context.Context, currentUser *models.U
 		}
 	}
 
+	// Normalize once so request-casing differences can't desync the map keys
+	// built below from the IR IDs stored on currentUser/accessibleIRIDs (both
+	// of which are normalized uppercase, since they come from the DB via
+	// GetByIRID/List).
+	normalizedRoots := make([]string, len(req.VerticalRoots))
+	for i, root := range req.VerticalRoots {
+		normalizedRoots[i] = strings.ToUpper(strings.TrimSpace(root))
+	}
+
 	// Validate requested vertical roots
 	verticalRootsMap := make(map[string]*models.User)
-	for _, verticalRoot := range req.VerticalRoots {
+	for _, verticalRoot := range normalizedRoots {
 		user, err := s.userRepo.GetByIRID(ctx, verticalRoot)
 		if err != nil {
 			return nil, err
@@ -151,7 +161,7 @@ func (s *ReportService) GetTeamReport(ctx context.Context, currentUser *models.U
 	}
 
 	// Deduplicate vertical roots: remove any that are descendants of other selected roots
-	filteredVerticalRoots, err := s.filterOverlappingVerticals(ctx, req.VerticalRoots, verticalRootsMap)
+	filteredVerticalRoots, err := s.filterOverlappingVerticals(ctx, normalizedRoots, verticalRootsMap)
 	if err != nil {
 		return nil, err
 	}

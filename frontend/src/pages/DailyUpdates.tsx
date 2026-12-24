@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useEffect } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../hooks/useAuth'
 import { DashboardLayout } from '../layouts/DashboardLayout'
@@ -7,6 +7,7 @@ import { getErrorMessage } from '../services/errors'
 import type { Info, Invite, Plan, User } from '../types/auth'
 import { INFO_STATUS_LABELS, INFO_STATUS_OPTIONS, defaultInfoStatusForResponse } from '../types/auth'
 import { Plus, Save, Loader2, AlertCircle, ChevronDown, Edit2, Trash2, Check, X } from 'lucide-react'
+import { OwnerPicker } from '../components/OwnerPicker'
 
 interface DailyUpdateResponse {
   date: string
@@ -52,27 +53,11 @@ export const DailyUpdates = () => {
   const queryClient = useQueryClient()
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0])
   const [selectedOwnerIrId, setSelectedOwnerIrId] = useState<string>('')
-  const [ownerSearchInput, setOwnerSearchInput] = useState('')
-  const [showOwnerDropdown, setShowOwnerDropdown] = useState(false)
   const [changes, setChanges] = useState<Map<string, ActivityUpdate>>(new Map())
   const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set())
   const [editingId, setEditingId] = useState<string | null>(null)
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['infos', 'invites', 'plans']))
   const [saveError, setSaveError] = useState<string | null>(null)
-  const ownerDropdownRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (ownerDropdownRef.current && !ownerDropdownRef.current.contains(event.target as Node)) {
-        setShowOwnerDropdown(false)
-      }
-    }
-
-    if (showOwnerDropdown) {
-      document.addEventListener('mousedown', handleClickOutside)
-      return () => document.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [showOwnerDropdown])
 
   const targetIRID = selectedOwnerIrId || currentUser?.ir_id || ''
 
@@ -140,18 +125,6 @@ export const DailyUpdates = () => {
     return allUsers.filter((u) => u.id === currentUser.id || downlines.has(u.id))
   }, [allUsers, currentUser, downlines])
 
-  const filteredOwners = useMemo(() => {
-    if (!ownerSearchInput) return getOwnersForActivitySelector
-    return getOwnersForActivitySelector.filter(
-      (u) => u.name.toLowerCase().includes(ownerSearchInput.toLowerCase()) || u.ir_id.includes(ownerSearchInput)
-    )
-  }, [getOwnersForActivitySelector, ownerSearchInput])
-
-  const selectedOwner = useMemo(() => {
-    if (!selectedOwnerIrId) return null
-    return getOwnersForActivitySelector.find((u) => u.ir_id === selectedOwnerIrId)
-  }, [selectedOwnerIrId, getOwnersForActivitySelector])
-
   const handleOwnerSelect = (irId: string) => {
     if (changes.size > 0 || deletedIds.size > 0) {
       const confirmDiscard = window.confirm('You have unsaved changes. Are you sure you want to discard them?')
@@ -160,8 +133,6 @@ export const DailyUpdates = () => {
       }
     }
     setSelectedOwnerIrId(irId)
-    setShowOwnerDropdown(false)
-    setOwnerSearchInput('')
     setChanges(new Map())
     setDeletedIds(new Set())
     setEditingId(null)
@@ -333,7 +304,7 @@ export const DailyUpdates = () => {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full text-sm data-table">
                   <thead>
                     <tr className="border-b dark:border-gray-700 bg-gray-50 dark:bg-gray-900">
                       {columns.map((col) => (
@@ -383,44 +354,14 @@ export const DailyUpdates = () => {
           <div className="card-content space-y-4">
             <div>
               <label className="label text-sm">Activity Owner</label>
-              <div className="relative" ref={ownerDropdownRef}>
-                <button
-                  onClick={() => setShowOwnerDropdown(!showOwnerDropdown)}
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-left flex items-center justify-between bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <span className="text-slate-900 dark:text-white">
-                    {selectedOwner ? `${selectedOwner.name} (${selectedOwner.ir_id})` : currentUser ? `${currentUser.name} (${currentUser.ir_id}) (Me)` : 'Select owner'}
-                  </span>
-                  <ChevronDown size={18} className="text-slate-400" />
-                </button>
-
-                {showOwnerDropdown && (
-                  <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto">
-                    <div className="sticky top-0 bg-white dark:bg-slate-900 p-2 border-b border-slate-200 dark:border-slate-700">
-                      <input
-                        type="text"
-                        placeholder="Search by name or IR ID..."
-                        value={ownerSearchInput}
-                        onChange={(e) => setOwnerSearchInput(e.target.value)}
-                        className="input text-sm py-1"
-                      />
-                    </div>
-                    {filteredOwners.map((owner) => (
-                      <button
-                        key={owner.ir_id}
-                        onClick={() => handleOwnerSelect(owner.ir_id)}
-                        className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800 border-t border-slate-100 ${selectedOwnerIrId === owner.ir_id ? 'bg-blue-50 text-blue-600 font-medium dark:bg-slate-800 dark:text-blue-400' : 'text-slate-900 dark:text-white'}`}
-                      >
-                        <div className="font-medium">{owner.name}{owner.id === currentUser?.id ? ' (Me)' : ''}</div>
-                        <div className="text-xs text-slate-500 dark:text-slate-500">{owner.ir_id}</div>
-                      </button>
-                    ))}
-                    {filteredOwners.length === 0 && (
-                      <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-500 text-center">No owners found</div>
-                    )}
-                  </div>
-                )}
-              </div>
+              <OwnerPicker
+                value={selectedOwnerIrId}
+                onChange={handleOwnerSelect}
+                options={getOwnersForActivitySelector}
+                label="Activity Owner"
+                placeholder={currentUser ? `${currentUser.name} (${currentUser.ir_id}) (Me)` : 'Select owner'}
+                currentUserId={currentUser?.id}
+              />
             </div>
 
             <div className="border-t border-slate-200 dark:border-slate-700 pt-4">
@@ -604,7 +545,7 @@ const InfoTableRow = ({ info, isEditing, getFieldValue, onEdit, onCancel, onSave
   if (isEditing) {
     return (
       <tr className="border-b dark:border-gray-700 bg-blue-50 dark:bg-blue-900/20">
-        <td className="px-4 py-3">
+        <td data-label="Prospect Name" className="px-4 py-3">
           <input
             type="text"
             value={getFieldValue('prospect_name', '')}
@@ -613,7 +554,7 @@ const InfoTableRow = ({ info, isEditing, getFieldValue, onEdit, onCancel, onSave
             className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
           />
         </td>
-        <td className="px-4 py-3">
+        <td data-label="Response" className="px-4 py-3">
           <select
             value={getFieldValue('response', '')}
             onChange={(e) => {
@@ -631,7 +572,7 @@ const InfoTableRow = ({ info, isEditing, getFieldValue, onEdit, onCancel, onSave
             <option value="C">C</option>
           </select>
         </td>
-        <td className="px-4 py-3">
+        <td data-label="Status" className="px-4 py-3">
           <select
             value={getFieldValue('status', '')}
             onChange={(e) => onFieldChange('status', e.target.value)}
@@ -645,7 +586,7 @@ const InfoTableRow = ({ info, isEditing, getFieldValue, onEdit, onCancel, onSave
             ))}
           </select>
         </td>
-        <td className="px-4 py-3">
+        <td data-label="Phone" className="px-4 py-3">
           <input
             type="text"
             value={getFieldValue('phone', '')}
@@ -654,7 +595,7 @@ const InfoTableRow = ({ info, isEditing, getFieldValue, onEdit, onCancel, onSave
             className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
           />
         </td>
-        <td className="px-4 py-3">
+        <td data-label="Remarks" className="px-4 py-3">
           <input
             type="text"
             value={getFieldValue('remarks', '')}
@@ -663,7 +604,7 @@ const InfoTableRow = ({ info, isEditing, getFieldValue, onEdit, onCancel, onSave
             className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
           />
         </td>
-        <td className="px-4 py-3 text-center">
+        <td data-label="Actions" className="px-4 py-3 text-center">
           <div className="flex items-center justify-center gap-2">
             <button
               onClick={onSave}
@@ -687,12 +628,12 @@ const InfoTableRow = ({ info, isEditing, getFieldValue, onEdit, onCancel, onSave
 
   return (
     <tr className="border-b dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800">
-      <td className="px-4 py-3 text-sm">{getFieldValue('prospect_name', info.prospect_name)}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('response', info.response) || '—'}</td>
-      <td className="px-4 py-3 text-sm">{INFO_STATUS_LABELS[getFieldValue('status', info.status)] || getFieldValue('status', info.status) || '—'}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('phone', info.phone) || '—'}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('remarks', info.remarks) || '—'}</td>
-      <td className="px-4 py-3 text-center">
+      <td data-label="Prospect Name" className="px-4 py-3 text-sm">{getFieldValue('prospect_name', info.prospect_name)}</td>
+      <td data-label="Response" className="px-4 py-3 text-sm">{getFieldValue('response', info.response) || '—'}</td>
+      <td data-label="Status" className="px-4 py-3 text-sm">{INFO_STATUS_LABELS[getFieldValue('status', info.status)] || getFieldValue('status', info.status) || '—'}</td>
+      <td data-label="Phone" className="px-4 py-3 text-sm">{getFieldValue('phone', info.phone) || '—'}</td>
+      <td data-label="Remarks" className="px-4 py-3 text-sm">{getFieldValue('remarks', info.remarks) || '—'}</td>
+      <td data-label="Actions" className="px-4 py-3 text-center">
         <div className="flex items-center justify-center gap-2">
           <button
             onClick={onEdit}
@@ -744,7 +685,7 @@ const InviteTableRow = ({ invite, prospects, usedProspectIds, isEditing, default
   if (isEditing) {
     return (
       <tr className="border-b dark:border-gray-700 bg-blue-50 dark:bg-blue-900/20">
-        <td className="px-4 py-3">
+        <td data-label="Prospect" className="px-4 py-3">
           {isDKD ? (
             <div className="space-y-2">
               <input
@@ -797,7 +738,7 @@ const InviteTableRow = ({ invite, prospects, usedProspectIds, isEditing, default
             </div>
           )}
         </td>
-        <td className="px-4 py-3">
+        <td data-label="Mode" className="px-4 py-3">
           <select
             value={getFieldValue('mode', 'virtual')}
             onChange={(e) => onFieldChange('mode', e.target.value)}
@@ -807,7 +748,7 @@ const InviteTableRow = ({ invite, prospects, usedProspectIds, isEditing, default
             <option value="physical">Physical</option>
           </select>
         </td>
-        <td className="px-4 py-3">
+        <td data-label="Meeting Date" className="px-4 py-3">
           <input
             type="date"
             value={getFieldValue('meeting_date', defaultMeetingDate || '')}
@@ -815,7 +756,7 @@ const InviteTableRow = ({ invite, prospects, usedProspectIds, isEditing, default
             className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
           />
         </td>
-        <td className="px-4 py-3">
+        <td data-label="Time" className="px-4 py-3">
           <input
             type="time"
             value={fromApiTime(getFieldValue('meeting_time', ''))}
@@ -823,7 +764,7 @@ const InviteTableRow = ({ invite, prospects, usedProspectIds, isEditing, default
             className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
           />
         </td>
-        <td className="px-4 py-3 text-center">
+        <td data-label="Actions" className="px-4 py-3 text-center">
           <div className="flex items-center justify-center gap-2">
             <button
               onClick={onSave}
@@ -847,11 +788,11 @@ const InviteTableRow = ({ invite, prospects, usedProspectIds, isEditing, default
 
   return (
     <tr className="border-b dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800">
-      <td className="px-4 py-3 text-sm">{getProspectName()}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('mode', invite.mode) || '—'}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('meeting_date', invite.meeting_date) || '—'}</td>
-      <td className="px-4 py-3 text-sm">{fromApiTime(getFieldValue('meeting_time', invite.meeting_time) || '') || '—'}</td>
-      <td className="px-4 py-3 text-center">
+      <td data-label="Prospect" className="px-4 py-3 text-sm">{getProspectName()}</td>
+      <td data-label="Mode" className="px-4 py-3 text-sm">{getFieldValue('mode', invite.mode) || '—'}</td>
+      <td data-label="Meeting Date" className="px-4 py-3 text-sm">{getFieldValue('meeting_date', invite.meeting_date) || '—'}</td>
+      <td data-label="Time" className="px-4 py-3 text-sm">{fromApiTime(getFieldValue('meeting_time', invite.meeting_time) || '') || '—'}</td>
+      <td data-label="Actions" className="px-4 py-3 text-center">
         <div className="flex items-center justify-center gap-2">
           <button
             onClick={onEdit}
@@ -904,7 +845,7 @@ const PlanTableRow = ({ plan, invites, prospects, usedInviteIds, isEditing, getF
   if (isEditing) {
     return (
       <tr className="border-b dark:border-gray-700 bg-blue-50 dark:bg-blue-900/20">
-        <td className="px-4 py-3">
+        <td data-label="Prospect" className="px-4 py-3">
           {isDKD ? (
             <div className="space-y-2">
               <input
@@ -960,7 +901,7 @@ const PlanTableRow = ({ plan, invites, prospects, usedInviteIds, isEditing, getF
             </div>
           )}
         </td>
-        <td className="px-4 py-3">
+        <td data-label="UL1" className="px-4 py-3">
           <input
             type="text"
             value={getFieldValue('ul1', '')}
@@ -969,7 +910,7 @@ const PlanTableRow = ({ plan, invites, prospects, usedInviteIds, isEditing, getF
             className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
           />
         </td>
-        <td className="px-4 py-3">
+        <td data-label="UL2" className="px-4 py-3">
           <input
             type="text"
             value={getFieldValue('ul2', '')}
@@ -978,7 +919,7 @@ const PlanTableRow = ({ plan, invites, prospects, usedInviteIds, isEditing, getF
             className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
           />
         </td>
-        <td className="px-4 py-3">
+        <td data-label="Quoted Amount" className="px-4 py-3">
           <input
             type="text"
             value={getFieldValue('quoted_amount', '')}
@@ -987,7 +928,7 @@ const PlanTableRow = ({ plan, invites, prospects, usedInviteIds, isEditing, getF
             className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
           />
         </td>
-        <td className="px-4 py-3">
+        <td data-label="UVs" className="px-4 py-3">
           <input
             type="number"
             value={getFieldValue('expected_uvs', '')}
@@ -997,7 +938,7 @@ const PlanTableRow = ({ plan, invites, prospects, usedInviteIds, isEditing, getF
             className="w-full px-2 py-1 border border-gray-300 dark:border-gray-500 rounded text-sm dark:bg-gray-600 dark:text-white"
           />
         </td>
-        <td className="px-4 py-3">
+        <td data-label="Pipeline" className="px-4 py-3">
           <select
             value={getFieldValue('pipeline_status', 'tentative')}
             onChange={(e) => onFieldChange('pipeline_status', e.target.value)}
@@ -1010,7 +951,7 @@ const PlanTableRow = ({ plan, invites, prospects, usedInviteIds, isEditing, getF
             <option value="kiv">KIV</option>
           </select>
         </td>
-        <td className="px-4 py-3 text-center">
+        <td data-label="Actions" className="px-4 py-3 text-center">
           <div className="flex items-center justify-center gap-2">
             <button
               onClick={onSave}
@@ -1034,13 +975,13 @@ const PlanTableRow = ({ plan, invites, prospects, usedInviteIds, isEditing, getF
 
   return (
     <tr className="border-b dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800">
-      <td className="px-4 py-3 text-sm">{getProspectName()}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('ul1', plan.ul1)}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('ul2', plan.ul2)}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('quoted_amount', plan.quoted_amount)}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('expected_uvs', plan.expected_uvs)}</td>
-      <td className="px-4 py-3 text-sm">{getFieldValue('pipeline_status', plan.pipeline_status)}</td>
-      <td className="px-4 py-3 text-center">
+      <td data-label="Prospect" className="px-4 py-3 text-sm">{getProspectName()}</td>
+      <td data-label="UL1" className="px-4 py-3 text-sm">{getFieldValue('ul1', plan.ul1)}</td>
+      <td data-label="UL2" className="px-4 py-3 text-sm">{getFieldValue('ul2', plan.ul2)}</td>
+      <td data-label="Quoted Amount" className="px-4 py-3 text-sm">{getFieldValue('quoted_amount', plan.quoted_amount)}</td>
+      <td data-label="UVs" className="px-4 py-3 text-sm">{getFieldValue('expected_uvs', plan.expected_uvs)}</td>
+      <td data-label="Pipeline" className="px-4 py-3 text-sm">{getFieldValue('pipeline_status', plan.pipeline_status)}</td>
+      <td data-label="Actions" className="px-4 py-3 text-center">
         <div className="flex items-center justify-center gap-2">
           <button
             onClick={onEdit}

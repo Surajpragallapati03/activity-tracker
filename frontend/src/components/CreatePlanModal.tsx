@@ -1,6 +1,6 @@
-import { useState, useRef, useEffect, useMemo } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { useState, useMemo } from 'react'
 import type { User, Invite, Info } from '../types/auth'
+import { OwnerPicker } from './OwnerPicker'
 
 interface LockedInviteContext {
   invite: Invite
@@ -35,10 +35,7 @@ export const CreatePlanModal = ({
   lockedInvite,
 }: CreatePlanModalProps) => {
   const [selectedOwnerId, setSelectedOwnerId] = useState<string>(currentUser?.id || '')
-  const [showOwnerDropdown, setShowOwnerDropdown] = useState(false)
-  const [ownerSearchInput, setOwnerSearchInput] = useState('')
   const [useDKD, setUseDKD] = useState(false)
-  const ownerDropdownRef = useRef<HTMLDivElement>(null)
   const [form, setForm] = useState({
     invite_id: lockedInvite?.invite.id || '',
     prospect_name: '',
@@ -53,28 +50,8 @@ export const CreatePlanModal = ({
     pipeline_status: 'tentative',
   })
 
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (ownerDropdownRef.current && !ownerDropdownRef.current.contains(event.target as Node)) {
-        setShowOwnerDropdown(false)
-      }
-    }
-
-    if (showOwnerDropdown) {
-      document.addEventListener('mousedown', handleClickOutside)
-      return () => document.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [showOwnerDropdown])
-
   const selectedOwnerUser = lockedInvite ? undefined : users?.find((u) => u.id === selectedOwnerId)
   const isOwnerSelected = lockedInvite ? true : !!selectedOwnerUser
-
-  const filteredOwners = useMemo(() => {
-    if (!ownerSearchInput) return users || []
-    return (users || []).filter(
-      (u) => u.name.toLowerCase().includes(ownerSearchInput.toLowerCase()) || u.ir_id.includes(ownerSearchInput)
-    )
-  }, [users, ownerSearchInput])
 
   const authorizingOwners = useMemo(() => {
     if (!currentUser || !users) return []
@@ -93,13 +70,13 @@ export const CreatePlanModal = ({
   }, [users, currentUser])
 
   const sortedOwners = useMemo(() => {
-    if (!currentUser) return filteredOwners
-    return filteredOwners.sort((a, b) => {
+    if (!currentUser) return authorizingOwners
+    return [...authorizingOwners].sort((a, b) => {
       if (a.id === currentUser.id) return -1
       if (b.id === currentUser.id) return 1
       return 0
     })
-  }, [filteredOwners, currentUser])
+  }, [authorizingOwners, currentUser])
 
   const availableInvites = useMemo(() => {
     if (lockedInvite || !isOwnerSelected || !selectedOwnerUser) return []
@@ -110,8 +87,6 @@ export const CreatePlanModal = ({
   const handleOwnerSelect = (userId: string) => {
     setSelectedOwnerId(userId)
     setForm({ ...form, invite_id: '', prospect_name: '', phone: '', info_status: '' })
-    setShowOwnerDropdown(false)
-    setOwnerSearchInput('')
   }
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -170,8 +145,8 @@ export const CreatePlanModal = ({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Create Plan</h3>
         </div>
@@ -193,51 +168,15 @@ export const CreatePlanModal = ({
             ) : (
               <div>
                 <label className="label">Activity Owner *</label>
-                <div className="relative" ref={ownerDropdownRef}>
-                  <button
-                    type="button"
-                    onClick={() => setShowOwnerDropdown(!showOwnerDropdown)}
-                    className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-left flex items-center justify-between bg-white dark:bg-slate-900 hover:bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <span className="text-slate-900 dark:text-white">
-                      {selectedOwnerUser ? `${selectedOwnerUser.name}${selectedOwnerUser.id === currentUser?.id ? ' (Me)' : ''}` : 'Select owner'}
-                    </span>
-                    <ChevronDown size={18} className="text-slate-400" />
-                  </button>
-
-                  {showOwnerDropdown && (
-                    <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto">
-                      <div className="sticky top-0 bg-white dark:bg-slate-900 p-2 border-b border-slate-200 dark:border-slate-700">
-                        <input
-                          type="text"
-                          placeholder="Search by name or IR ID..."
-                          value={ownerSearchInput}
-                          onChange={(e) => setOwnerSearchInput(e.target.value)}
-                          className="input text-sm py-1"
-                        />
-                      </div>
-                      {sortedOwners
-                        .filter((u) => authorizingOwners.some((au) => au.id === u.id))
-                        .map((owner) => (
-                          <button
-                            key={owner.id}
-                            type="button"
-                            onClick={() => handleOwnerSelect(owner.id)}
-                            className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border-t border-slate-100 ${selectedOwnerId === owner.id ? 'bg-blue-50 text-blue-600 font-medium' : 'text-slate-900 dark:text-white'}`}
-                          >
-                            <div className="font-medium">
-                              {owner.name}
-                              {owner.id === currentUser?.id && ' (Me)'}
-                            </div>
-                            <div className="text-xs text-slate-500 dark:text-slate-500">{owner.ir_id}</div>
-                          </button>
-                        ))}
-                      {sortedOwners.filter((u) => authorizingOwners.some((au) => au.id === u.id)).length === 0 && (
-                        <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-500 text-center">No owners found</div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                <OwnerPicker
+                  value={selectedOwnerId}
+                  onChange={handleOwnerSelect}
+                  options={sortedOwners}
+                  label="Activity Owner"
+                  valueKey="id"
+                  placeholder="Select owner"
+                  currentUserId={currentUser?.id}
+                />
               </div>
             )}
 

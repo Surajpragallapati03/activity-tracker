@@ -111,7 +111,7 @@ export const KIV = () => {
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full">
+                <table className="w-full data-table">
                   <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Prospect Name</th>
@@ -127,11 +127,11 @@ export const KIV = () => {
                       const info = allInfos?.find((i) => i.id === invite?.info_id)
                       return (
                         <tr key={plan.id} className="hover:bg-slate-50 dark:bg-slate-800">
-                          <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{info?.prospect_name || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.expected_uvs || 'NA'}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.ir_id}</td>
-                          <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400 max-w-xs truncate">{plan.remarks || 'NA'}</td>
-                          <td className="px-6 py-4 text-right">
+                          <td data-label="Prospect Name" className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{info?.prospect_name || 'NA'}</td>
+                          <td data-label="Expected UV" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.expected_uvs || 'NA'}</td>
+                          <td data-label="IR ID" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{plan.ir_id}</td>
+                          <td data-label="Remarks" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400 max-w-xs truncate">{plan.remarks || 'NA'}</td>
+                          <td data-label="Actions" className="px-6 py-4 text-right">
                             <button
                               onClick={() => setEditingPlan(plan)}
                               className="p-2 hover:bg-blue-50 rounded text-blue-600"
@@ -209,8 +209,8 @@ const UpdateKIVStatusModal = ({ plan, onClose, onSubmit, isLoading, error }: Upd
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Update Pipeline Status</h3>
         </div>

@@ -90,4 +90,116 @@
       @apply absolute left-full ml-2 px-2 py-1 bg-slate-900 dark:bg-slate-700 text-white text-xs rounded whitespace-nowrap pointer-events-none z-50;
     }
   }
+
+  /* Groups an IR ID + owner name pair into one block so the responsive
+     table's flex `td` treats them as a single right-aligned item instead of
+     spreading them apart with justify-content: space-between. */
+  .owner-stack {
+    display: block;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Responsive data tables: below 1000px, rows become stacked label/value
+     record cards via data-label attributes instead of a scrolling table. */
+  @media (max-width: 1000px) {
+    .data-table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .data-table,
+    .data-table tbody {
+      display: block;
+      width: 100%;
+    }
+
+    .data-table tr {
+      display: flex;
+      flex-direction: column;
+      gap: 0.375rem;
+    }
+
+    .data-table tbody tr {
+      @apply bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg mb-3 p-3;
+    }
+
+    .data-table tbody tr:hover {
+      @apply bg-white dark:bg-slate-900;
+    }
+
+    .data-table td {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.75rem;
+      border: 0 !important;
+      padding: 0.25rem 0 !important;
+      text-align: right;
+      white-space: normal;
+    }
+
+    .data-table td::before {
+      content: attr(data-label);
+      flex: 0 0 38%;
+      text-align: left;
+      @apply text-xs font-semibold text-slate-500 dark:text-slate-400;
+    }
+
+    .data-table td[data-label='Actions'] {
+      display: block;
+      text-align: left;
+      border-top: 1px solid theme('colors.slate.200') !important;
+      margin-top: 0.25rem;
+      padding-top: 0.5rem !important;
+    }
+
+    .dark .data-table td[data-label='Actions'] {
+      border-top-color: theme('colors.slate.700') !important;
+    }
+
+    .data-table td[data-label='Actions']::before {
+      display: none;
+    }
+
+    .data-table td[data-label='Actions'] .flex {
+      justify-content: flex-start;
+    }
+
+    .data-table td.empty {
+      display: block;
+      text-align: center;
+    }
+
+    .data-table td.empty::before {
+      display: none;
+    }
+  }
+
+  /* Modals become full-width bottom sheets below 600px instead of
+     centered dialogs. */
+  .modal-overlay {
+    @apply fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4;
+  }
+
+  .modal-sheet {
+    @apply max-h-[90vh] overflow-y-auto;
+  }
+
+  @media (max-width: 599px) {
+    .modal-overlay {
+      align-items: flex-end;
+      padding: 0;
+    }
+
+    .modal-sheet {
+      width: 100% !important;
+      max-width: 100% !important;
+      max-height: 94dvh !important;
+      border-radius: 1rem 1rem 0 0 !important;
+    }
+  }
 }

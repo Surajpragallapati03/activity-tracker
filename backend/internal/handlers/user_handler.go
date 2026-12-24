@@ -241,60 +241,14 @@ func (h *UserHandler) ListUsers(c *gin.Context) {
 		return
 	}
 
-	// Admin can see all users, non-admin can only see themselves and downlines
+	// Non-admin callers with no explicit root: scope to self + all descendants
+	// via the same recursive-hierarchy path used above. This reuses repo.List's
+	// SQL-side status/search/pagination filtering and unbounded COUNT(*),
+	// fixing two bugs the old in-memory fetch-1000-and-filter approach had:
+	// it ignored query.Status entirely, and it silently capped the hierarchy
+	// at 1000 fetched rows instead of computing it in the database.
 	if currentUser.Role != "admin" {
-		// For non-admin, fetch all users to build hierarchy
-		resp, err := h.service.ListUsers(c.Request.Context(), &models.ListUsersQuery{Page: 1, Limit: 1000})
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-
-		// Filter to only include users that current user can access
-		filtered := []models.User{*currentUser}
-		downlineMap := make(map[uuid.UUID]bool)
-		buildDownlineMap(currentUser.ID, resp.Data, downlineMap)
-
-		for _, user := range resp.Data {
-			if user.ID != currentUser.ID && downlineMap[user.ID] {
-				filtered = append(filtered, user)
-			}
-		}
-
-		// Apply search filter to accessible users
-		var searchFiltered []models.User
-		if query.Search != "" {
-			searchLower := strings.ToLower(query.Search)
-			for _, user := range filtered {
-				if strings.Contains(strings.ToLower(user.Name), searchLower) ||
-					strings.Contains(strings.ToLower(user.Email), searchLower) ||
-					strings.Contains(strings.ToLower(user.IRID), searchLower) {
-					searchFiltered = append(searchFiltered, user)
-				}
-			}
-		} else {
-			searchFiltered = filtered
-		}
-
-		// Paginate the search-filtered results
-		total := int64(len(searchFiltered))
-		offset := (query.Page - 1) * query.Limit
-		end := offset + query.Limit
-		if offset >= len(searchFiltered) {
-			searchFiltered = []models.User{}
-		} else if end >= len(searchFiltered) {
-			searchFiltered = searchFiltered[offset:]
-		} else {
-			searchFiltered = searchFiltered[offset:end]
-		}
-
-		c.JSON(http.StatusOK, models.ListUsersResponse{
-			Data:  searchFiltered,
-			Total: total,
-			Page:  query.Page,
-			Limit: query.Limit,
-		})
-		return
+		query.HierarchyRootID = currentUser.ID.String()
 	}
 
 	resp, err := h.service.ListUsers(c.Request.Context(), &query)
@@ -380,15 +334,6 @@ func (h *UserHandler) SetPassword(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "password set"})
-}
-
-func buildDownlineMap(userID uuid.UUID, allUsers []models.User, downlineMap map[uuid.UUID]bool) {
-	for _, user := range allUsers {
-		if user.UplineID != nil && *user.UplineID == userID {
-			downlineMap[user.ID] = true
-			buildDownlineMap(user.ID, allUsers, downlineMap)
-		}
-	}
 }
 
 func GetCurrentUser(c *gin.Context) *models.User {

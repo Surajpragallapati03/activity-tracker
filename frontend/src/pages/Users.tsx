@@ -1,11 +1,12 @@
-import { useState, useMemo, useRef, useEffect } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../hooks/useAuth'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import api from '../services/api'
 import type { User } from '../types/auth'
-import { Plus, Edit2, Trash2, Search, ChevronLeft, ChevronRight, Loader2, AlertCircle, Eye, EyeOff, ChevronDown } from 'lucide-react'
+import { Plus, Edit2, Trash2, Search, ChevronLeft, ChevronRight, Loader2, AlertCircle, Eye, EyeOff } from 'lucide-react'
 import { getErrorMessage } from '../services/errors'
+import { OwnerPicker } from '../components/OwnerPicker'
 
 interface ListResponse {
   data: User[]
@@ -20,8 +21,6 @@ export const Users = () => {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [selectedHierarchyRootId, setSelectedHierarchyRootId] = useState<string | 'all'>('all')
-  const [rootSearchInput, setRootSearchInput] = useState('')
-  const [showRootDropdown, setShowRootDropdown] = useState(false)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
   const [viewingUser, setViewingUser] = useState<User | null>(null)
@@ -31,20 +30,6 @@ export const Users = () => {
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
   const limit = 20
-  const rootDropdownRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (rootDropdownRef.current && !rootDropdownRef.current.contains(event.target as Node)) {
-        setShowRootDropdown(false)
-      }
-    }
-
-    if (showRootDropdown) {
-      document.addEventListener('mousedown', handleClickOutside)
-      return () => document.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [showRootDropdown])
 
   // BR-07: options for the person/downline selector. The backend already
   // scopes this to self + authorized downlines for non-admin callers, so the
@@ -59,23 +44,9 @@ export const Users = () => {
     },
   })
 
-  const filteredRootOptions = useMemo(() => {
-    if (!rootSearchInput) return allUsersForSelector || []
-    return (allUsersForSelector || []).filter(
-      (u) => u.name.toLowerCase().includes(rootSearchInput.toLowerCase()) || u.ir_id.includes(rootSearchInput)
-    )
-  }, [allUsersForSelector, rootSearchInput])
-
-  const selectedRoot = useMemo(() => {
-    if (selectedHierarchyRootId === 'all') return null
-    return allUsersForSelector?.find((u) => u.id === selectedHierarchyRootId) || null
-  }, [selectedHierarchyRootId, allUsersForSelector])
-
-  const handleRootSelect = (id: string | 'all') => {
+  const handleRootSelect = (id: string) => {
     setSelectedHierarchyRootId(id)
     setPage(1)
-    setShowRootDropdown(false)
-    setRootSearchInput('')
   }
 
   const { data, isLoading, error } = useQuery({
@@ -196,50 +167,15 @@ export const Users = () => {
 
             <div>
               <label className="label text-sm">Person / Downline</label>
-              <div className="relative" ref={rootDropdownRef}>
-                <button
-                  onClick={() => setShowRootDropdown(!showRootDropdown)}
-                  className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-left flex items-center justify-between bg-white dark:bg-slate-900 hover:bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <span className="text-slate-900 dark:text-white">
-                    {selectedHierarchyRootId === 'all' ? 'All authorized users' : selectedRoot ? `${selectedRoot.name} (${selectedRoot.ir_id})` : 'Select person'}
-                  </span>
-                  <ChevronDown size={18} className="text-slate-400" />
-                </button>
-
-                {showRootDropdown && (
-                  <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto">
-                    <div className="sticky top-0 bg-white dark:bg-slate-900 p-2 border-b border-slate-200 dark:border-slate-700">
-                      <input
-                        type="text"
-                        placeholder="Search person name or IR ID..."
-                        value={rootSearchInput}
-                        onChange={(e) => setRootSearchInput(e.target.value)}
-                        className="input text-sm py-1"
-                      />
-                    </div>
-                    <button
-                      onClick={() => handleRootSelect('all')}
-                      className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 ${selectedHierarchyRootId === 'all' ? 'bg-blue-50 text-blue-600 font-medium' : 'text-slate-900 dark:text-white'}`}
-                    >
-                      All authorized users
-                    </button>
-                    {filteredRootOptions.map((u) => (
-                      <button
-                        key={u.id}
-                        onClick={() => handleRootSelect(u.id)}
-                        className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border-t border-slate-100 ${selectedHierarchyRootId === u.id ? 'bg-blue-50 text-blue-600 font-medium' : 'text-slate-900 dark:text-white'}`}
-                      >
-                        <div className="font-medium">{u.name}</div>
-                        <div className="text-xs text-slate-500 dark:text-slate-500">{u.ir_id}</div>
-                      </button>
-                    ))}
-                    {filteredRootOptions.length === 0 && (
-                      <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-500 text-center">No users found</div>
-                    )}
-                  </div>
-                )}
-              </div>
+              <OwnerPicker
+                value={selectedHierarchyRootId}
+                onChange={handleRootSelect}
+                options={allUsersForSelector || []}
+                label="Person / Downline"
+                valueKey="id"
+                allOption={{ value: 'all', label: 'All authorized users' }}
+                placeholder="Select person"
+              />
             </div>
           </div>
 
@@ -261,7 +197,7 @@ export const Users = () => {
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full">
+                <table className="w-full data-table">
                   <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs font-medium text-slate-700 dark:text-slate-300 uppercase">Name</th>
@@ -277,18 +213,18 @@ export const Users = () => {
                   <tbody className="divide-y divide-slate-200">
                     {visibleUsers.map((u) => (
                       <tr key={u.id} className="hover:bg-slate-50 dark:bg-slate-800">
-                        <td className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{u.name}</td>
-                        <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{u.email}</td>
-                        <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{u.ir_id}</td>
-                        <td className="px-6 py-4 text-sm">
+                        <td data-label="Name" className="px-6 py-4 text-sm font-medium text-slate-900 dark:text-white">{u.name}</td>
+                        <td data-label="Email" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{u.email}</td>
+                        <td data-label="IR ID" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{u.ir_id}</td>
+                        <td data-label="Role" className="px-6 py-4 text-sm">
                           <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800 uppercase">
                             {u.role}
                           </span>
                         </td>
-                        <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{u.status || 'NA'}</td>
-                        <td className="px-6 py-4 text-center text-sm font-medium text-slate-900 dark:text-white">{u.plans_shown ?? 0}</td>
-                        <td className="px-6 py-4 text-center text-sm font-medium text-slate-900 dark:text-white">{u.drs_hit ?? 0}</td>
-                        <td className="px-6 py-4 text-right">
+                        <td data-label="Status" className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{u.status || 'NA'}</td>
+                        <td data-label="Plans Shown" className="px-6 py-4 text-center text-sm font-medium text-slate-900 dark:text-white">{u.plans_shown ?? 0}</td>
+                        <td data-label="DRs Hit" className="px-6 py-4 text-center text-sm font-medium text-slate-900 dark:text-white">{u.drs_hit ?? 0}</td>
+                        <td data-label="Actions" className="px-6 py-4 text-right">
                           <div className="flex justify-end gap-2">
                             <button
                               onClick={() => setViewingUser(u)}
@@ -407,8 +343,8 @@ interface ViewUserModalProps {
 
 const ViewUserModal = ({ user, onClose }: ViewUserModalProps) => {
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white">User Details</h3>
         </div>
@@ -524,6 +460,14 @@ const CreateUserModal = ({ onClose, onSubmit, isLoading, error }: CreateUserModa
     return result
   }, [allUsers, currentUser])
 
+  const nonAdminUplineOptions = useMemo(() => {
+    if (!currentUser) return []
+    const downlineUsers = Array.from(downlines)
+      .map((id) => allUsers?.find((u) => u.id === id))
+      .filter((u): u is User => !!u)
+    return [currentUser, ...downlineUsers]
+  }, [currentUser, downlines, allUsers])
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     const submitData = {
@@ -534,8 +478,8 @@ const CreateUserModal = ({ onClose, onSubmit, isLoading, error }: CreateUserModa
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Create User</h3>
         </div>
@@ -548,7 +492,7 @@ const CreateUserModal = ({ onClose, onSubmit, isLoading, error }: CreateUserModa
                 type="text"
                 required
                 value={form.ir_id}
-                onChange={(e) => setForm({ ...form, ir_id: e.target.value })}
+                onChange={(e) => setForm({ ...form, ir_id: e.target.value.toUpperCase() })}
                 className="input"
                 placeholder="Unique IR identifier"
               />
@@ -569,7 +513,7 @@ const CreateUserModal = ({ onClose, onSubmit, isLoading, error }: CreateUserModa
                 type="email"
                 required
                 value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                onChange={(e) => setForm({ ...form, email: e.target.value.toLowerCase() })}
                 className="input"
               />
             </div>
@@ -599,38 +543,25 @@ const CreateUserModal = ({ onClose, onSubmit, isLoading, error }: CreateUserModa
             <div>
               <label className="label">Upline</label>
               {isAdmin ? (
-                <select
+                <OwnerPicker
                   value={form.upline_id}
-                  onChange={(e) => setForm({ ...form, upline_id: e.target.value })}
-                  className="input"
-                >
-                  <option value="">No Upline</option>
-                  {allUsers?.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} ({u.ir_id})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(upline_id) => setForm({ ...form, upline_id })}
+                  options={allUsers || []}
+                  label="Upline"
+                  valueKey="id"
+                  allOption={{ value: '', label: 'No Upline' }}
+                  placeholder="Select upline"
+                />
               ) : (
-                <select
+                <OwnerPicker
                   value={form.upline_id}
-                  onChange={(e) => setForm({ ...form, upline_id: e.target.value })}
-                  className="input"
-                >
-                  {currentUser && (
-                    <option value={currentUser.id}>
-                      {currentUser.name} ({currentUser.ir_id})
-                    </option>
-                  )}
-                  {Array.from(downlines).map((downlineId) => {
-                    const downlineUser = allUsers?.find((u) => u.id === downlineId)
-                    return downlineUser ? (
-                      <option key={downlineUser.id} value={downlineUser.id}>
-                        {downlineUser.name} ({downlineUser.ir_id})
-                      </option>
-                    ) : null
-                  })}
-                </select>
+                  onChange={(upline_id) => setForm({ ...form, upline_id })}
+                  options={nonAdminUplineOptions}
+                  label="Upline"
+                  valueKey="id"
+                  placeholder="Select upline"
+                  currentUserId={currentUser?.id}
+                />
               )}
             </div>
             <div>
@@ -747,8 +678,8 @@ const EditUserModal = ({ user, onClose, onSubmit, isLoading, error }: EditUserMo
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Edit User</h3>
         </div>
@@ -771,7 +702,7 @@ const EditUserModal = ({ user, onClose, onSubmit, isLoading, error }: EditUserMo
                 type="email"
                 required
                 value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                onChange={(e) => setForm({ ...form, email: e.target.value.toLowerCase() })}
                 className="input"
               />
             </div>
@@ -801,18 +732,15 @@ const EditUserModal = ({ user, onClose, onSubmit, isLoading, error }: EditUserMo
             {isAdmin && (
               <div>
                 <label className="label">Upline</label>
-                <select
+                <OwnerPicker
                   value={form.upline_id}
-                  onChange={(e) => setForm({ ...form, upline_id: e.target.value })}
-                  className="input"
-                >
-                  <option value="">No Upline</option>
-                  {allUsers?.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} ({u.ir_id})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(upline_id) => setForm({ ...form, upline_id })}
+                  options={allUsers || []}
+                  label="Upline"
+                  valueKey="id"
+                  allOption={{ value: '', label: 'No Upline' }}
+                  placeholder="Select upline"
+                />
               </div>
             )}
             <div>
@@ -897,8 +825,8 @@ const DeleteConfirmModal = ({ user, onCancel, onConfirm, isLoading, error }: Del
   const isSelfDelete = currentUser?.id === user.id
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
         <div className="card-header">
           <h3 className="text-lg font-semibold text-red-600">Delete User</h3>
         </div>

@@ -4,12 +4,26 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/models"
 )
+
+// normalizeIRID and normalizeEmail are the single choke point for IR ID /
+// email case-insensitivity: IR ID is always stored/compared uppercase,
+// email always lowercase, both trimmed. Applying this here (not at each
+// call site) means every current and future caller of Create/Update/
+// GetByIRID/GetByEmail/List gets consistent behavior automatically.
+func normalizeIRID(irID string) string {
+	return strings.ToUpper(strings.TrimSpace(irID))
+}
+
+func normalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
 
 type UserRepository struct {
 	db *pgxpool.Pool
@@ -20,6 +34,9 @@ func NewUserRepository(db *pgxpool.Pool) *UserRepository {
 }
 
 func (r *UserRepository) Create(ctx context.Context, user *models.User) error {
+	user.IRID = normalizeIRID(user.IRID)
+	user.Email = normalizeEmail(user.Email)
+
 	query := `
 		INSERT INTO users (ir_id, name, email, phone, role, upline_id, status, password_hash, plans_shown, drs_hit)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -85,7 +102,7 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*models.
 	`
 
 	user := &models.User{}
-	err := r.db.QueryRow(ctx, query, email).Scan(
+	err := r.db.QueryRow(ctx, query, normalizeEmail(email)).Scan(
 		&user.ID,
 		&user.IRID,
 		&user.Name,
@@ -120,7 +137,7 @@ func (r *UserRepository) GetByIRID(ctx context.Context, irID string) (*models.Us
 	`
 
 	user := &models.User{}
-	err := r.db.QueryRow(ctx, query, irID).Scan(
+	err := r.db.QueryRow(ctx, query, normalizeIRID(irID)).Scan(
 		&user.ID,
 		&user.IRID,
 		&user.Name,
@@ -148,6 +165,10 @@ func (r *UserRepository) GetByIRID(ctx context.Context, irID string) (*models.Us
 }
 
 func (r *UserRepository) Update(ctx context.Context, id uuid.UUID, updates *models.UpdateUserRequest) error {
+	if updates.Email != "" {
+		updates.Email = normalizeEmail(updates.Email)
+	}
+
 	query := `
 		UPDATE users
 		SET name = COALESCE($1, name),
@@ -265,7 +286,7 @@ func (r *UserRepository) List(ctx context.Context, query *models.ListUsersQuery)
 			whereClause = "WHERE"
 		}
 		whereClause += fmt.Sprintf(" ir_id = $%d", argNum)
-		args = append(args, query.IRID)
+		args = append(args, normalizeIRID(query.IRID))
 		argNum++
 	}
 
