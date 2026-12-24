@@ -530,6 +530,31 @@ export const PipelineUpdates = () => {
     window.open(url, '_blank')
   }
 
+  const telegramPreviewSection = isTelegramReady && telegramMessage && (
+    <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 p-6">
+      <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Telegram Preview</h3>
+      <div className="bg-slate-50 dark:bg-slate-800 rounded-lg p-4 mb-4 max-h-96 overflow-y-auto whitespace-pre-wrap break-words font-mono text-sm text-slate-900 dark:text-white">
+        {telegramMessage}
+      </div>
+      <div className="flex gap-2">
+        <button
+          onClick={() => handleCopyMessage(telegramMessage)}
+          disabled={!isTelegramReady}
+          className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Copy size={16} /> Copy Message
+        </button>
+        <button
+          onClick={() => handleShareToTelegram(telegramMessage)}
+          disabled={!isTelegramReady}
+          className="flex-1 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Share2 size={16} /> Send to Telegram
+        </button>
+      </div>
+    </div>
+  )
+
   return (
     <DashboardLayout>
       <div className="space-y-6">
@@ -667,6 +692,8 @@ export const PipelineUpdates = () => {
                     </div>
                   </div>
 
+                  {telegramPreviewSection}
+
                   <div className="overflow-x-auto">
                     <table className="w-full data-table">
                       <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
@@ -781,6 +808,8 @@ export const PipelineUpdates = () => {
                     </div>
                   ))}
 
+                  {telegramPreviewSection}
+
                   <div className="overflow-x-auto">
                     <table className="w-full data-table">
                       <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
@@ -878,31 +907,6 @@ export const PipelineUpdates = () => {
             </>
           )}
         </div>
-
-        {isTelegramReady && telegramMessage && (
-          <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 p-6">
-            <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-4">Telegram Preview</h3>
-            <div className="bg-slate-50 dark:bg-slate-800 rounded-lg p-4 mb-4 max-h-96 overflow-y-auto whitespace-pre-wrap break-words font-mono text-sm text-slate-900 dark:text-white">
-              {telegramMessage}
-            </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => handleCopyMessage(telegramMessage)}
-                disabled={!isTelegramReady}
-                className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Copy size={16} /> Copy Message
-              </button>
-              <button
-                onClick={() => handleShareToTelegram(telegramMessage)}
-                disabled={!isTelegramReady}
-                className="flex-1 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Share2 size={16} /> Send to Telegram
-              </button>
-            </div>
-          </div>
-        )}
 
         {editingPlan && (
           <EditPlanModal
