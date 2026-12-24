@@ -1,12 +1,23 @@
 import { useState, useMemo, useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import { useInviteScheduler } from '../hooks/useInviteScheduler'
 import { useTelegramMessage } from '../hooks/useTelegramMessage'
 import { useSchedulerCache } from '../hooks/useSchedulerCache'
 import { useAuth } from '../hooks/useAuth'
+import api from '../services/api'
 import { getUL2Options, formatTimeTo12Hour } from '../config/scheduler'
 import { Copy, Share2, Plus, Trash2, Edit2, AlertCircle } from 'lucide-react'
 import type { ScheduledInvite } from '../types/scheduler'
+import type { User } from '../types/auth'
+import { OwnerPicker } from '../components/OwnerPicker'
+
+interface UserListResponse {
+  data: User[]
+  total: number
+  page: number
+  limit: number
+}
 
 const formatDateForInput = (date: Date): string => {
   const year = date.getFullYear()
@@ -53,6 +64,7 @@ export const PlanScheduler = () => {
   const { user } = useAuth()
   const [fromDate, setFromDate] = useState(getTodayString())
   const [toDate, setToDate] = useState(getTodayString())
+  const [selectedOwnerIrId, setSelectedOwnerIrId] = useState<string>('all')
   const [customUL2Input, setCustomUL2Input] = useState('')
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const [editingValue, setEditingValue] = useState('')
@@ -61,8 +73,44 @@ export const PlanScheduler = () => {
   const [assignments, setAssignments] = useState<Record<string, string[]>>({})
   const [schedulerInitialized, setSchedulerInitialized] = useState(false)
 
-  const { scheduledInvites, validInviteIds, isLoading } = useInviteScheduler(fromDate, toDate)
+  const { scheduledInvites: allScheduledInvites, validInviteIds, isLoading } = useInviteScheduler(fromDate, toDate)
   const { isLoaded: cacheLoaded, ul2List: cachedUL2s, assignments: cachedAssignments, updateUL2List, updateAssignments } = useSchedulerCache(user?.id)
+
+  const { data: allUsers } = useQuery({
+    queryKey: ['users-for-scheduler-owner'],
+    queryFn: async () => {
+      const res = await api.get<UserListResponse>('/users', {
+        params: { limit: 1000 },
+      })
+      return res.data.data
+    },
+  })
+
+  const downlines = useMemo(() => {
+    if (!allUsers || !user) return new Set<string>()
+    const result = new Set<string>()
+    const buildMap = (userId: string) => {
+      allUsers.forEach((u: User) => {
+        if (u.upline_id === userId) {
+          result.add(u.id)
+          buildMap(u.id)
+        }
+      })
+    }
+    buildMap(user.id)
+    return result
+  }, [allUsers, user])
+
+  const ownerOptions = useMemo(() => {
+    if (!allUsers || !user) return []
+    if (user.role === 'admin') return allUsers
+    return allUsers.filter((u) => u.id === user.id || downlines.has(u.id))
+  }, [allUsers, user, downlines])
+
+  const scheduledInvites = useMemo(() => {
+    if (selectedOwnerIrId === 'all') return allScheduledInvites
+    return allScheduledInvites.filter((si) => si.invite.ir_id === selectedOwnerIrId)
+  }, [allScheduledInvites, selectedOwnerIrId])
 
   // Initialize from cache on first load
   useEffect(() => {
@@ -171,6 +219,10 @@ export const PlanScheduler = () => {
     })
   }
 
+  const handleOwnerSelect = (irId: string) => {
+    setSelectedOwnerIrId(irId)
+  }
+
   const handleApplyDates = () => {
     if (fromDate > toDate) {
       setDateError('From date must be before or equal to To date')
@@ -219,6 +271,20 @@ export const PlanScheduler = () => {
                 className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
+          </div>
+          <div className="mb-4">
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+              Activity Owner
+            </label>
+            <OwnerPicker
+              value={selectedOwnerIrId}
+              onChange={handleOwnerSelect}
+              options={ownerOptions}
+              label="Activity Owner"
+              allOption={{ value: 'all', label: 'All owners' }}
+              placeholder="Select owner"
+              currentUserId={user?.id}
+            />
           </div>
           {dateError && (
             <div className="flex items-center gap-2 text-red-600 dark:text-red-400 text-sm mb-3">

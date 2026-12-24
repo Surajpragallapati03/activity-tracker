@@ -197,8 +197,8 @@ func (h *UserHandler) ListUsers(c *gin.Context) {
 	if query.Limit == 0 {
 		query.Limit = 20
 	}
-	if query.Limit > 100 {
-		query.Limit = 100
+	if query.Limit > models.MaxListLimit {
+		query.Limit = models.MaxListLimit
 	}
 
 	currentUser := GetCurrentUser(c)

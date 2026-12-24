@@ -175,8 +175,27 @@ func (h *InfoHandler) ListInfos(c *gin.Context) {
 	if query.Limit == 0 {
 		query.Limit = 10
 	}
-	if query.Limit > 100 {
-		query.Limit = 100
+	if query.Limit > models.MaxListLimit {
+		query.Limit = models.MaxListLimit
+	}
+
+	user := middleware.GetUser(c)
+
+	// If ir_id filter is specified, check authorization
+	if query.IRID != "" {
+		if !h.authz.CanAccessActivityForIR(c.Request.Context(), user, query.IRID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			return
+		}
+	} else {
+		// No explicit filter: scope to accessible IRs in SQL so Total/
+		// pagination are correct (nil for admin = unrestricted).
+		accessibleIRs, err := h.authz.GetAccessibleIRIDs(c.Request.Context(), user)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "authorization check failed"})
+			return
+		}
+		query.AccessibleIRIDs = accessibleIRs
 	}
 
 	resp, err := h.service.ListInfos(c.Request.Context(), &query)

@@ -21,6 +21,8 @@ func NewInviteRepository(db *pgxpool.Pool) *InviteRepository {
 }
 
 func (r *InviteRepository) Create(ctx context.Context, invite *models.Invite) error {
+	invite.IRID = normalizeIRID(invite.IRID)
+
 	query := `
 		INSERT INTO invites (info_id, ir_id, meeting_date, meeting_time, mode)
 		VALUES ($1, $2, $3, $4, $5)
@@ -149,7 +151,7 @@ func (r *InviteRepository) List(ctx context.Context, query *models.ListInvitesQu
 			whereClause = "WHERE"
 		}
 		whereClause += fmt.Sprintf(" i.ir_id = $%d", argNum)
-		args = append(args, query.IRID)
+		args = append(args, normalizeIRID(query.IRID))
 		argNum++
 	}
 
@@ -172,6 +174,17 @@ func (r *InviteRepository) List(ctx context.Context, query *models.ListInvitesQu
 		}
 		whereClause += fmt.Sprintf(" i.meeting_date < ($%d::date + interval '1 day')", argNum)
 		args = append(args, query.EndDate)
+		argNum++
+	}
+
+	if len(query.AccessibleIRIDs) > 0 {
+		if whereClause != "" {
+			whereClause += " AND"
+		} else {
+			whereClause = "WHERE"
+		}
+		whereClause += fmt.Sprintf(" i.ir_id = ANY($%d)", argNum)
+		args = append(args, query.AccessibleIRIDs)
 		argNum++
 	}
 

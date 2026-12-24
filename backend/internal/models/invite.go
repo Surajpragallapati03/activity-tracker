@@ -53,12 +53,16 @@ type UpdateInviteRequestWithTime struct {
 }
 
 type ListInvitesQuery struct {
-	Page      int    `form:"page"`
-	Limit     int    `form:"limit"`
-	InfoID    string `form:"info_id"`
-	IRID      string `form:"ir_id"`
-	StartDate string `form:"start_date"`
-	EndDate   string `form:"end_date"`
+	Page      int      `form:"page"`
+	Limit     int      `form:"limit"`
+	InfoID    string   `form:"info_id"`
+	IRID      string   `form:"ir_id"`
+	StartDate string   `form:"start_date"`
+	EndDate   string   `form:"end_date"`
+	// AccessibleIRIDs is set by the handler (never bound from the query
+	// string) after an authorization check, to scope non-admin results in
+	// SQL before COUNT/pagination. nil means unrestricted (admin).
+	AccessibleIRIDs []string `form:"-"`
 }
 
 type ListInvitesResponse struct {

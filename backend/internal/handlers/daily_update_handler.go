@@ -9,6 +9,7 @@ import (
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/models"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/repository"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/services"
+	"github.com/Surajpragallapati03/activity-tracker/backend/internal/utils"
 )
 
 type DailyUpdateHandler struct {
@@ -30,7 +31,7 @@ func (h *DailyUpdateHandler) GetDailyUpdate(c *gin.Context) {
 
 	user := middleware.GetUser(c)
 
-	targetIRID := query.TargetIRID
+	targetIRID := utils.NormalizeIRID(query.TargetIRID)
 	if targetIRID == "" {
 		targetIRID = user.IRID
 	}
@@ -58,6 +59,7 @@ func (h *DailyUpdateHandler) SaveDailyUpdate(c *gin.Context) {
 
 	user := middleware.GetUser(c)
 
+	req.TargetIRID = utils.NormalizeIRID(req.TargetIRID)
 	targetIRID := req.TargetIRID
 	if targetIRID == "" {
 		targetIRID = user.IRID
@@ -144,6 +146,7 @@ func (h *DailyUpdateHandler) verifyActivityAuthorization(ctx context.Context, us
 		if err != nil {
 			return false
 		}
+		irID = utils.NormalizeIRID(irID)
 		// Require that the activity belongs to targetIRID for update/delete
 		if irID != targetIRID {
 			return false

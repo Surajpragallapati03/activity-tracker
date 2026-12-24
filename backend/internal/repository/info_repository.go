@@ -20,6 +20,8 @@ func NewInfoRepository(db *pgxpool.Pool) *InfoRepository {
 }
 
 func (r *InfoRepository) Create(ctx context.Context, info *models.Info) error {
+	info.IRID = normalizeIRID(info.IRID)
+
 	query := `
 		INSERT INTO infos (ir_id, prospect_name, phone, response, status, remarks, created_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -71,6 +73,8 @@ func (r *InfoRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Inf
 }
 
 func (r *InfoRepository) Update(ctx context.Context, id uuid.UUID, updates *models.UpdateInfoRequest) error {
+	updates.IRID = normalizeIRID(updates.IRID)
+
 	query := `
 		UPDATE infos
 		SET ir_id = COALESCE(NULLIF($1, ''), ir_id),
@@ -143,7 +147,7 @@ func (r *InfoRepository) List(ctx context.Context, query *models.ListInfosQuery)
 			whereClause = "WHERE"
 		}
 		whereClause += fmt.Sprintf(" i.ir_id = $%d", argNum)
-		args = append(args, query.IRID)
+		args = append(args, normalizeIRID(query.IRID))
 		argNum++
 	}
 
@@ -188,6 +192,17 @@ func (r *InfoRepository) List(ctx context.Context, query *models.ListInfosQuery)
 		}
 		whereClause += fmt.Sprintf(" i.created_at < ($%d::date + interval '1 day')", argNum)
 		args = append(args, query.EndDate)
+		argNum++
+	}
+
+	if len(query.AccessibleIRIDs) > 0 {
+		if whereClause != "" {
+			whereClause += " AND"
+		} else {
+			whereClause = "WHERE"
+		}
+		whereClause += fmt.Sprintf(" i.ir_id = ANY($%d)", argNum)
+		args = append(args, query.AccessibleIRIDs)
 		argNum++
 	}
 

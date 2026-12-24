@@ -113,7 +113,7 @@ func (r *PlanRepository) List(ctx context.Context, query *models.ListPlansQuery)
 
 	if query.IRID != "" {
 		whereClause += fmt.Sprintf(" AND p.ir_id = $%d", argNum)
-		args = append(args, query.IRID)
+		args = append(args, normalizeIRID(query.IRID))
 		argNum++
 	}
 
@@ -132,6 +132,12 @@ func (r *PlanRepository) List(ctx context.Context, query *models.ListPlansQuery)
 	if query.EndDate != "" {
 		whereClause += fmt.Sprintf(" AND p.created_at < ($%d::date + interval '1 day')", argNum)
 		args = append(args, query.EndDate)
+		argNum++
+	}
+
+	if len(query.AccessibleIRIDs) > 0 {
+		whereClause += fmt.Sprintf(" AND p.ir_id = ANY($%d)", argNum)
+		args = append(args, query.AccessibleIRIDs)
 		argNum++
 	}
 

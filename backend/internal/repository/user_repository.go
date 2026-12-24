@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/models"
+	"github.com/Surajpragallapati03/activity-tracker/backend/internal/utils"
 )
 
 // normalizeIRID and normalizeEmail are the single choke point for IR ID /
@@ -17,8 +18,10 @@ import (
 // email always lowercase, both trimmed. Applying this here (not at each
 // call site) means every current and future caller of Create/Update/
 // GetByIRID/GetByEmail/List gets consistent behavior automatically.
+// normalizeIRID delegates to utils.NormalizeIRID, the canonical
+// implementation shared with the services/handlers packages.
 func normalizeIRID(irID string) string {
-	return strings.ToUpper(strings.TrimSpace(irID))
+	return utils.NormalizeIRID(irID)
 }
 
 func normalizeEmail(email string) string {

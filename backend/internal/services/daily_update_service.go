@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/models"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/repository"
+	"github.com/Surajpragallapati03/activity-tracker/backend/internal/utils"
 )
 
 type DailyUpdateService struct {
@@ -75,7 +76,7 @@ func (s *DailyUpdateService) SaveDailyUpdate(ctx context.Context, req *models.Da
 		return nil, fmt.Errorf("invalid date format, use YYYY-MM-DD")
 	}
 
-	targetIRID := req.TargetIRID
+	targetIRID := utils.NormalizeIRID(req.TargetIRID)
 	if targetIRID == "" {
 		targetIRID = currentUser.IRID
 	}
@@ -194,7 +195,7 @@ func (s *DailyUpdateService) updateInfoInTx(ctx context.Context, tx pgx.Tx, acti
 
 	if IRID, ok := data["ir_id"].(string); ok && IRID != "" {
 		updateClauses = append(updateClauses, fmt.Sprintf("ir_id = $%d", argNum))
-		args = append(args, IRID)
+		args = append(args, utils.NormalizeIRID(IRID))
 		argNum++
 	}
 
@@ -337,6 +338,7 @@ func (s *DailyUpdateService) createInviteInTx(ctx context.Context, tx pgx.Tx, ac
 		if err != nil {
 			return fmt.Errorf("cannot get ir_id from info: %w", err)
 		}
+		irID = utils.NormalizeIRID(irID)
 
 		// Validate that the info belongs to targetIRID
 		if irID != targetIRID {
@@ -559,6 +561,7 @@ func (s *DailyUpdateService) createPlanInTx(ctx context.Context, tx pgx.Tx, acti
 		if err != nil {
 			return fmt.Errorf("cannot get ir_id from invite: %w", err)
 		}
+		irID = utils.NormalizeIRID(irID)
 
 		// Validate that the invite belongs to targetIRID
 		if irID != targetIRID {

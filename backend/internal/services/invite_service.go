@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/models"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/repository"
+	"github.com/Surajpragallapati03/activity-tracker/backend/internal/utils"
 )
 
 type InviteService struct {
@@ -184,6 +185,8 @@ func (s *InviteService) ListInvites(ctx context.Context, query *models.ListInvit
 }
 
 func (s *InviteService) CreateInviteWithDKD(ctx context.Context, req *models.CreateInviteWithDKDRequest, currentUser *models.User, db *pgxpool.Pool) (*models.InviteWithInfoResponse, error) {
+	req.IRID = utils.NormalizeIRID(req.IRID)
+
 	// Parse and validate meeting date/time
 	normalizedMeetingDate := normalizeOptionalString(req.MeetingDate)
 	normalizedMeetingTime := normalizeOptionalString(req.MeetingTime)

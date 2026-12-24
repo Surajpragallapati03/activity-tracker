@@ -42,13 +42,17 @@ type UpdatePlanRequest struct {
 }
 
 type ListPlansQuery struct {
-	Page           int    `form:"page"`
-	Limit          int    `form:"limit"`
-	InviteID       string `form:"invite_id"`
-	IRID           string `form:"ir_id"`
-	PipelineStatus string `form:"pipeline_status"`
-	StartDate      string `form:"start_date"`
-	EndDate        string `form:"end_date"`
+	Page           int      `form:"page"`
+	Limit          int      `form:"limit"`
+	InviteID       string   `form:"invite_id"`
+	IRID           string   `form:"ir_id"`
+	PipelineStatus string   `form:"pipeline_status"`
+	StartDate      string   `form:"start_date"`
+	EndDate        string   `form:"end_date"`
+	// AccessibleIRIDs is set by the handler (never bound from the query
+	// string) after an authorization check, to scope non-admin results in
+	// SQL before COUNT/pagination. nil means unrestricted (admin).
+	AccessibleIRIDs []string `form:"-"`
 }
 
 type ListPlansResponse struct {

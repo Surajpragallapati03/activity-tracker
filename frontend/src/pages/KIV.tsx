@@ -1,14 +1,22 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../hooks/useAuth'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import api from '../services/api'
-import type { Info, Invite, Plan } from '../types/auth'
+import type { Info, Invite, Plan, User } from '../types/auth'
 import { Edit2, Loader2, AlertCircle, ChevronLeft, ChevronRight } from 'lucide-react'
 import { getErrorMessage } from '../services/errors'
+import { OwnerPicker } from '../components/OwnerPicker'
 
 interface ListResponse {
   data: Plan[]
+  total: number
+  page: number
+  limit: number
+}
+
+interface UserListResponse {
+  data: User[]
   total: number
   page: number
   limit: number
@@ -32,20 +40,58 @@ export const KIV = () => {
   const { user: currentUser } = useAuth()
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
+  const [selectedOwnerIrId, setSelectedOwnerIrId] = useState<string>('')
   const [editingPlan, setEditingPlan] = useState<Plan | null>(null)
   const [updateError, setUpdateError] = useState<string | null>(null)
 
   const limit = 20
+  const ownerIrId = selectedOwnerIrId || currentUser?.ir_id || ''
+
+  const { data: allUsers } = useQuery({
+    queryKey: ['users-for-kiv'],
+    queryFn: async () => {
+      const res = await api.get<UserListResponse>('/users', {
+        params: { limit: 1000 },
+      })
+      return res.data.data
+    },
+  })
+
+  const downlines = useMemo(() => {
+    if (!allUsers || !currentUser) return new Set<string>()
+    const result = new Set<string>()
+    const buildMap = (userId: string) => {
+      allUsers.forEach((u: User) => {
+        if (u.upline_id === userId) {
+          result.add(u.id)
+          buildMap(u.id)
+        }
+      })
+    }
+    buildMap(currentUser.id)
+    return result
+  }, [allUsers, currentUser])
+
+  const ownerOptions = useMemo(() => {
+    if (!allUsers || !currentUser) return []
+    if (currentUser.role === 'admin') return allUsers
+    return allUsers.filter((u) => u.id === currentUser.id || downlines.has(u.id))
+  }, [allUsers, currentUser, downlines])
+
+  const handleOwnerSelect = (irId: string) => {
+    setSelectedOwnerIrId(irId)
+    setPage(1)
+  }
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['kiv-plans', page, currentUser?.ir_id],
+    queryKey: ['kiv-plans', page, ownerIrId],
     queryFn: async () => {
-      if (!currentUser) return { data: [], total: 0, page: 1, limit }
-      const params: any = { page, limit, pipeline_status: 'kiv', ir_id: currentUser.ir_id }
+      if (!ownerIrId) return { data: [], total: 0, page: 1, limit }
+      const params: any = { page, limit, pipeline_status: 'kiv', ir_id: ownerIrId }
       const res = await api.get<ListResponse>('/plans', { params })
       return res.data
     },
-    enabled: !!currentUser,
+    enabled: !!ownerIrId,
   })
 
 
@@ -93,6 +139,18 @@ export const KIV = () => {
         </div>
 
         <div className="card">
+          <div className="card-content border-b border-slate-200 dark:border-slate-700">
+            <label className="label text-sm">Activity Owner</label>
+            <OwnerPicker
+              value={ownerIrId}
+              onChange={handleOwnerSelect}
+              options={ownerOptions}
+              label="Activity Owner"
+              placeholder="Select owner"
+              currentUserId={currentUser?.id}
+            />
+          </div>
+
           {error && (
             <div className="card-content bg-red-50 text-red-700 flex gap-3">
               <AlertCircle size={20} className="flex-shrink-0 mt-0.5" />

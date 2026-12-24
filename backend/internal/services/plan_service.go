@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/models"
 	"github.com/Surajpragallapati03/activity-tracker/backend/internal/repository"
+	"github.com/Surajpragallapati03/activity-tracker/backend/internal/utils"
 )
 
 type PlanService struct {
@@ -27,6 +28,8 @@ func NewPlanServiceWithInfo(repo *repository.PlanRepository, inviteRepo *reposit
 }
 
 func (s *PlanService) CreatePlan(ctx context.Context, req *models.CreatePlanRequest, db *pgxpool.Pool) (*models.Plan, error) {
+	req.IRID = utils.NormalizeIRID(req.IRID)
+
 	inviteID, err := uuid.Parse(req.InviteID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid invite_id: %s", req.InviteID)
@@ -42,7 +45,7 @@ func (s *PlanService) CreatePlan(ctx context.Context, req *models.CreatePlanRequ
 	// The Plan's owner must match the linked Invite's actual owner. Without
 	// this, authorizing req.IRID alone would not authorize the Invite being
 	// linked to.
-	if invite.IRID != req.IRID {
+	if utils.NormalizeIRID(invite.IRID) != req.IRID {
 		return nil, fmt.Errorf("invite does not belong to the specified owner")
 	}
 
@@ -138,6 +141,8 @@ func (s *PlanService) ListPlans(ctx context.Context, query *models.ListPlansQuer
 }
 
 func (s *PlanService) CreatePlanWithDKD(ctx context.Context, req *models.CreatePlanWithDKDRequest, currentUser *models.User, db *pgxpool.Pool) (*models.PlanWithChainResponse, error) {
+	req.IRID = utils.NormalizeIRID(req.IRID)
+
 	infoStatus, err := resolveInfoStatus("A", req.InfoStatus)
 	if err != nil {
 		return nil, err

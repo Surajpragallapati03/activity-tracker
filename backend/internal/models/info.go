@@ -40,14 +40,18 @@ type UpdateInfoRequest struct {
 }
 
 type ListInfosQuery struct {
-	Page      int    `form:"page"`
-	Limit     int    `form:"limit"`
-	Search    string `form:"search"`
-	IRID      string `form:"ir_id"`
-	Status    string `form:"status"`
-	Response  string `form:"response"`
-	StartDate string `form:"start_date"`
-	EndDate   string `form:"end_date"`
+	Page      int      `form:"page"`
+	Limit     int      `form:"limit"`
+	Search    string   `form:"search"`
+	IRID      string   `form:"ir_id"`
+	Status    string   `form:"status"`
+	Response  string   `form:"response"`
+	StartDate string   `form:"start_date"`
+	EndDate   string   `form:"end_date"`
+	// AccessibleIRIDs is set by the handler (never bound from the query
+	// string) after an authorization check, to scope non-admin results in
+	// SQL before COUNT/pagination. nil means unrestricted (admin).
+	AccessibleIRIDs []string `form:"-"`
 }
 
 type ListInfosResponse struct {
