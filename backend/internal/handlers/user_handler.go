@@ -119,6 +119,13 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 		return
 	}
 
+	if currentUser.Role != "admin" && req.Role == "admin" {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": "Only administrators can assign the admin role",
+		})
+		return
+	}
+
 	// Non-admin users cannot change upline_id
 	if currentUser.Role != "admin" && req.UplineID != nil {
 		// Only reject if upline_id is actually changing
