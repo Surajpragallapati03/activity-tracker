@@ -429,8 +429,8 @@ export const Plans = () => {
                             </span>
                           </td>
                           <td data-label="Actions" className="px-6 py-4 text-right">
-                            <div className="flex flex-col items-end gap-2">
-                              <div className="flex justify-end gap-2">
+                            <div className="flex flex-col items-end gap-1">
+                              <div className="flex flex-wrap justify-end items-center gap-2">
                                 <button
                                   onClick={() => setViewingPlan(plan)}
                                   className="p-2 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded text-slate-600 dark:text-slate-400"
@@ -456,38 +456,39 @@ export const Plans = () => {
                                     <Trash2 size={18} />
                                   </button>
                                 )}
-                              </div>
-                              {canManageFeelGood(plan) && (
-                                <div className="flex flex-col items-end gap-1">
-                                  {!plan.fg_invite ? (
+                                {canManageFeelGood(plan) && (
+                                  !plan.fg_invite ? (
                                     <button
                                       onClick={() => setFeelGoodPlan(plan)}
-                                      className="text-xs font-medium text-blue-600 hover:underline whitespace-nowrap"
+                                      className="px-3 py-1.5 text-sm rounded bg-blue-600 text-white hover:bg-blue-700 whitespace-nowrap"
+                                      title="Create a FeelGood for this plan"
                                     >
-                                      + Create FeelGood
+                                      Create FeelGood
                                     </button>
                                   ) : (
                                     <>
-                                      <div className="flex gap-3">
-                                        <button
-                                          onClick={() => setFeelGoodPlan(plan)}
-                                          className="text-xs font-medium text-blue-600 hover:underline whitespace-nowrap"
-                                        >
-                                          Edit FeelGood
-                                        </button>
-                                        <button
-                                          onClick={() => setCancelFeelGoodPlan(plan)}
-                                          className="text-xs font-medium text-red-600 hover:underline whitespace-nowrap"
-                                        >
-                                          Cancel FeelGood
-                                        </button>
-                                      </div>
-                                      <span className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                                        {plan.fg_invite.meeting_date} · {formatTimeTo12Hour(plan.fg_invite.meeting_time)} · {plan.fg_invite.mode}
-                                      </span>
+                                      <button
+                                        onClick={() => setFeelGoodPlan(plan)}
+                                        className="px-3 py-1.5 text-sm rounded border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 whitespace-nowrap"
+                                        title="Edit linked FeelGood"
+                                      >
+                                        Edit FeelGood
+                                      </button>
+                                      <button
+                                        onClick={() => setCancelFeelGoodPlan(plan)}
+                                        className="px-3 py-1.5 text-sm rounded border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 whitespace-nowrap"
+                                        title="Cancel FeelGood"
+                                      >
+                                        Cancel FeelGood
+                                      </button>
                                     </>
-                                  )}
-                                </div>
+                                  )
+                                )}
+                              </div>
+                              {canManageFeelGood(plan) && plan.fg_invite && (
+                                <span className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                  {plan.fg_invite.meeting_date} · {formatTimeTo12Hour(plan.fg_invite.meeting_time)} · {plan.fg_invite.mode}
+                                </span>
                               )}
                             </div>
                           </td>
