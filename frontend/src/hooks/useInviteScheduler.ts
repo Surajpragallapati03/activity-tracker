@@ -71,7 +71,7 @@ export const useInviteScheduler = (fromDate: string, toDate: string) => {
     },
   })
 
-  const { data: fgInvitesData, isLoading: fgInvitesLoading } = useQuery({
+  const { data: fgInvitesData, isLoading: fgInvitesLoading, error: fgInvitesError } = useQuery({
     queryKey: ['fg-invites-scheduler', fromDate, toDate],
     queryFn: () => fetchAllFGInvites(fromDate, toDate),
   })
@@ -131,5 +131,7 @@ export const useInviteScheduler = (fromDate: string, toDate: string) => {
     scheduledInvites,
     validKeys,
     isLoading: invitesLoading || infosLoading || fgInvitesLoading,
+    fgInvitesLoading,
+    fgInvitesError,
   }
 }

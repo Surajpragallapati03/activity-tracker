@@ -87,17 +87,14 @@ func (s *FGInviteService) UpdateFGInvite(ctx context.Context, planID uuid.UUID, 
 		return nil, err
 	}
 
-	if err := s.repo.UpdateByPlanID(ctx, planID, meetingDate, meetingTimePtr, req.Mode); err != nil {
+	fg, err := s.repo.UpdateByPlanID(ctx, planID, meetingDate, meetingTimePtr, req.Mode)
+	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, fmt.Errorf("fg invite not found")
 		}
 		return nil, err
 	}
 
-	fg, err := s.repo.GetByPlanID(ctx, planID)
-	if err != nil {
-		return nil, err
-	}
 	return fg.ToBrief(), nil
 }
 
@@ -113,6 +110,18 @@ func (s *FGInviteService) DeleteFGInvite(ctx context.Context, planID uuid.UUID) 
 }
 
 func (s *FGInviteService) ListFGInvites(ctx context.Context, query *models.ListFGInvitesQuery) (*models.ListFGInvitesResponse, error) {
+	if query.StartDate != "" {
+		if err := validateDateFormat(query.StartDate); err != nil {
+			return nil, fmt.Errorf("invalid start_date format: %w", err)
+		}
+	}
+
+	if query.EndDate != "" {
+		if err := validateDateFormat(query.EndDate); err != nil {
+			return nil, fmt.Errorf("invalid end_date format: %w", err)
+		}
+	}
+
 	items, total, err := s.repo.List(ctx, query)
 	if err != nil {
 		return nil, err

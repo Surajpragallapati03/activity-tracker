@@ -162,6 +162,8 @@ export const Plans = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['plans'] })
+      queryClient.invalidateQueries({ queryKey: ['invites-scheduler'] })
+      queryClient.invalidateQueries({ queryKey: ['fg-invites-scheduler'] })
       setDeleteConfirm(null)
       setDeleteError(null)
     },

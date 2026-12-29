@@ -59,23 +59,33 @@ func (r *FGInviteRepository) GetByPlanID(ctx context.Context, planID uuid.UUID) 
 	return fg, nil
 }
 
-func (r *FGInviteRepository) UpdateByPlanID(ctx context.Context, planID uuid.UUID, meetingDate time.Time, meetingTime *time.Time, mode string) error {
+func (r *FGInviteRepository) UpdateByPlanID(ctx context.Context, planID uuid.UUID, meetingDate time.Time, meetingTime *time.Time, mode string) (*models.FGInvite, error) {
 	query := `
 		UPDATE fg_invites
 		SET meeting_date = $1, meeting_time = $2, mode = $3, updated_at = now()
 		WHERE plan_id = $4
+		RETURNING id, plan_id, meeting_date, meeting_time, mode, created_at, updated_at
 	`
 
-	cmdTag, err := r.db.Exec(ctx, query, meetingDate, meetingTime, mode, planID)
+	fg := &models.FGInvite{}
+	err := r.db.QueryRow(ctx, query, meetingDate, meetingTime, mode, planID).Scan(
+		&fg.ID,
+		&fg.PlanID,
+		&fg.MeetingDate,
+		&fg.MeetingTime,
+		&fg.Mode,
+		&fg.CreatedAt,
+		&fg.UpdatedAt,
+	)
+
 	if err != nil {
-		return err
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, pgx.ErrNoRows
+		}
+		return nil, err
 	}
 
-	if cmdTag.RowsAffected() == 0 {
-		return pgx.ErrNoRows
-	}
-
-	return nil
+	return fg, nil
 }
 
 func (r *FGInviteRepository) DeleteByPlanID(ctx context.Context, planID uuid.UUID) error {
@@ -92,6 +102,13 @@ func (r *FGInviteRepository) DeleteByPlanID(ctx context.Context, planID uuid.UUI
 }
 
 func (r *FGInviteRepository) List(ctx context.Context, query *models.ListFGInvitesQuery) ([]models.FGInviteListItem, int64, error) {
+	if query.Page < 1 {
+		query.Page = 1
+	}
+	if query.Limit < 1 || query.Limit > models.MaxListLimit {
+		query.Limit = 10
+	}
+
 	whereClause := "WHERE 1=1"
 	args := []interface{}{}
 	argNum := 1
@@ -134,7 +151,7 @@ func (r *FGInviteRepository) List(ctx context.Context, query *models.ListFGInvit
 
 	offset := (query.Page - 1) * query.Limit
 	sqlQuery := fmt.Sprintf(`SELECT f.id, f.plan_id, p.ir_id, u.name AS owner_name, info.prospect_name, f.meeting_date, f.meeting_time, f.mode
-		%s %s ORDER BY f.meeting_date ASC, f.meeting_time ASC LIMIT $%d OFFSET $%d`, fromClause, whereClause, argNum, argNum+1)
+		%s %s ORDER BY f.meeting_date ASC, f.meeting_time ASC, f.id ASC LIMIT $%d OFFSET $%d`, fromClause, whereClause, argNum, argNum+1)
 	listArgs := append(args, query.Limit, offset)
 
 	rows, err := r.db.Query(ctx, sqlQuery, listArgs...)

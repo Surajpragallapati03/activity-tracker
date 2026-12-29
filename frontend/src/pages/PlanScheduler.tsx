@@ -73,7 +73,7 @@ export const PlanScheduler = () => {
   const [assignments, setAssignments] = useState<Record<string, string[]>>({})
   const [schedulerInitialized, setSchedulerInitialized] = useState(false)
 
-  const { scheduledInvites: allScheduledInvites, validKeys, isLoading } = useInviteScheduler(fromDate, toDate)
+  const { scheduledInvites: allScheduledInvites, isLoading, fgInvitesLoading, fgInvitesError } = useInviteScheduler(fromDate, toDate)
   const { isLoaded: cacheLoaded, ul2List: cachedUL2s, assignments: cachedAssignments, updateUL2List, updateAssignments } = useSchedulerCache(user?.id)
 
   const { data: allUsers } = useQuery({
@@ -137,21 +137,6 @@ export const PlanScheduler = () => {
     updateAssignments(assignments)
   }, [assignments, schedulerInitialized, user?.id, updateAssignments])
 
-  // Clean up stale assignments when invites/FG invites change
-  useEffect(() => {
-    if (!schedulerInitialized || validKeys.size === 0) return
-
-    const cleaned: Record<string, string[]> = {}
-    Object.entries(assignments).forEach(([key, ul2s]) => {
-      if (validKeys.has(key)) {
-        cleaned[key] = ul2s
-      }
-    })
-
-    if (Object.keys(cleaned).length < Object.keys(assignments).length) {
-      setAssignments(cleaned)
-    }
-  }, [validKeys, schedulerInitialized, assignments])
 
   const telegramMessage = useTelegramMessage(scheduledInvites, assignments)
 
@@ -380,17 +365,24 @@ export const PlanScheduler = () => {
             {telegramMessage ? renderTelegramPreview(telegramMessage) : 'No scheduled invites'}
           </div>
 
+          {fgInvitesError && (
+            <div className="flex items-center gap-2 text-red-600 dark:text-red-400 text-sm mb-3">
+              <AlertCircle size={16} />
+              Failed to load FG invites. Schedule may be incomplete.
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-2">
             <button
               onClick={handleCopyMessage}
-              disabled={telegramMessage === 'No scheduled invites'}
+              disabled={telegramMessage === 'No scheduled invites' || fgInvitesLoading || !!fgInvitesError}
               className="w-full px-3 sm:px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm sm:text-base"
             >
               <Copy size={16} className="shrink-0" /> <span className="truncate">Copy Message</span>
             </button>
             <button
               onClick={handleShareToTelegram}
-              disabled={telegramMessage === 'No scheduled invites'}
+              disabled={telegramMessage === 'No scheduled invites' || fgInvitesLoading || !!fgInvitesError}
               className="w-full px-3 sm:px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:bg-gray-400 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm sm:text-base"
             >
               <Share2 size={16} className="shrink-0" /> <span className="truncate">Share to Telegram</span>
