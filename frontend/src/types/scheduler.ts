@@ -1,10 +1,14 @@
-import type { Invite } from './auth'
-
 export interface ScheduledInvite {
-  invite: Invite
-  prospectName: string
+  // invite.id for regular invites, `fg:<uuid>` for FG Invites — the two
+  // namespaces never collide, so this also doubles as the UL2 assignment key.
+  key: string
+  irId: string
   irName: string
-  selectedUL2s: string[]
+  prospectName: string
+  meetingDate: string | null
+  meetingTime: string | null
+  mode: string | null
+  isFeelGood: boolean
 }
 
 export interface SchedulerCache {

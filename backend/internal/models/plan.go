@@ -7,18 +7,19 @@ import (
 )
 
 type Plan struct {
-	ID             uuid.UUID `json:"id"`
-	InviteID       uuid.UUID `json:"invite_id"`
-	IRID           string    `json:"ir_id"`
-	UL1            string    `json:"ul1"`
-	UL2            string    `json:"ul2"`
-	QuotedAmount   string    `json:"quoted_amount"`
-	ExpectedUVs    float64   `json:"expected_uvs"`
-	Remarks        *string   `json:"remarks"`
-	PipelineStatus string    `json:"pipeline_status"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
-	OwnerName      *string   `json:"owner_name,omitempty"`
+	ID             uuid.UUID      `json:"id"`
+	InviteID       uuid.UUID      `json:"invite_id"`
+	IRID           string         `json:"ir_id"`
+	UL1            string         `json:"ul1"`
+	UL2            string         `json:"ul2"`
+	QuotedAmount   string         `json:"quoted_amount"`
+	ExpectedUVs    float64        `json:"expected_uvs"`
+	Remarks        *string        `json:"remarks"`
+	PipelineStatus string         `json:"pipeline_status"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+	OwnerName      *string        `json:"owner_name,omitempty"`
+	FGInvite       *FGInviteBrief `json:"fg_invite"`
 }
 
 type CreatePlanRequest struct {

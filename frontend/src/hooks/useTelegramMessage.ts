@@ -44,21 +44,21 @@ export const useTelegramMessage = (
 
     const grouped = scheduledInvites
       .filter((si) => {
-        const ul2s = assignments[si.invite.id] || []
+        const ul2s = assignments[si.key] || []
         return ul2s.length > 0
       })
       .map((si) => {
-        const ul2s = assignments[si.invite.id] || []
+        const ul2s = assignments[si.key] || []
         const ul2Group = ul2s.sort().join('/')
-        const timeDisplay = formatTimeTo12Hour(si.invite.meeting_time)
-        const virtualEmoji = si.invite.mode === 'virtual' ? ' 👨‍💻' : ''
+        const timeDisplay = formatTimeTo12Hour(si.meetingTime)
+        const virtualEmoji = si.mode === 'virtual' ? ' 👨‍💻' : ''
         const entry = `${si.irName} → ${si.prospectName} → ${timeDisplay}${virtualEmoji}`
 
         return {
-          date: formatDate(si.invite.meeting_date as string),
+          date: formatDate(si.meetingDate as string),
           ul2Group,
           entry,
-          hasTime: !!si.invite.meeting_time,
+          hasTime: !!si.meetingTime,
         }
       })
 

@@ -73,7 +73,7 @@ export const PlanScheduler = () => {
   const [assignments, setAssignments] = useState<Record<string, string[]>>({})
   const [schedulerInitialized, setSchedulerInitialized] = useState(false)
 
-  const { scheduledInvites: allScheduledInvites, validInviteIds, isLoading } = useInviteScheduler(fromDate, toDate)
+  const { scheduledInvites: allScheduledInvites, isLoading, fgInvitesLoading, fgInvitesError } = useInviteScheduler(fromDate, toDate)
   const { isLoaded: cacheLoaded, ul2List: cachedUL2s, assignments: cachedAssignments, updateUL2List, updateAssignments } = useSchedulerCache(user?.id)
 
   const { data: allUsers } = useQuery({
@@ -109,7 +109,7 @@ export const PlanScheduler = () => {
 
   const scheduledInvites = useMemo(() => {
     if (selectedOwnerIrId === 'all') return allScheduledInvites
-    return allScheduledInvites.filter((si) => si.invite.ir_id === selectedOwnerIrId)
+    return allScheduledInvites.filter((si) => si.irId === selectedOwnerIrId)
   }, [allScheduledInvites, selectedOwnerIrId])
 
   // Initialize from cache on first load
@@ -137,28 +137,13 @@ export const PlanScheduler = () => {
     updateAssignments(assignments)
   }, [assignments, schedulerInitialized, user?.id, updateAssignments])
 
-  // Clean up stale assignments when invites change
-  useEffect(() => {
-    if (!schedulerInitialized || validInviteIds.size === 0) return
-
-    const cleaned: Record<string, string[]> = {}
-    Object.entries(assignments).forEach(([inviteId, ul2s]) => {
-      if (validInviteIds.has(inviteId)) {
-        cleaned[inviteId] = ul2s
-      }
-    })
-
-    if (Object.keys(cleaned).length < Object.keys(assignments).length) {
-      setAssignments(cleaned)
-    }
-  }, [validInviteIds, schedulerInitialized, assignments])
 
   const telegramMessage = useTelegramMessage(scheduledInvites, assignments)
 
   const groupedByDate = useMemo(() => {
     const groups = new Map<string, ScheduledInvite[]>()
     scheduledInvites.forEach((si) => {
-      const dateKey = si.invite.meeting_date || ''
+      const dateKey = si.meetingDate || ''
       if (!groups.has(dateKey)) {
         groups.set(dateKey, [])
       }
@@ -380,17 +365,24 @@ export const PlanScheduler = () => {
             {telegramMessage ? renderTelegramPreview(telegramMessage) : 'No scheduled invites'}
           </div>
 
+          {fgInvitesError && (
+            <div className="flex items-center gap-2 text-red-600 dark:text-red-400 text-sm mb-3">
+              <AlertCircle size={16} />
+              Failed to load FG invites. Schedule may be incomplete.
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-2">
             <button
               onClick={handleCopyMessage}
-              disabled={telegramMessage === 'No scheduled invites'}
+              disabled={telegramMessage === 'No scheduled invites' || fgInvitesLoading || !!fgInvitesError}
               className="w-full px-3 sm:px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm sm:text-base"
             >
               <Copy size={16} className="shrink-0" /> <span className="truncate">Copy Message</span>
             </button>
             <button
               onClick={handleShareToTelegram}
-              disabled={telegramMessage === 'No scheduled invites'}
+              disabled={telegramMessage === 'No scheduled invites' || fgInvitesLoading || !!fgInvitesError}
               className="w-full px-3 sm:px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:bg-gray-400 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm sm:text-base"
             >
               <Share2 size={16} className="shrink-0" /> <span className="truncate">Share to Telegram</span>
@@ -418,12 +410,12 @@ export const PlanScheduler = () => {
 
                 <div className="divide-y divide-slate-200 dark:divide-slate-700">
                   {dateInvites.map((si) => {
-                    const selectedUL2s = assignments[si.invite.id] || []
-                    const timeStr = formatTimeTo12Hour(si.invite.meeting_time)
-                    const virtualEmoji = si.invite.mode === 'virtual' ? ' 👨‍💻' : ''
+                    const selectedUL2s = assignments[si.key] || []
+                    const timeStr = formatTimeTo12Hour(si.meetingTime)
+                    const virtualEmoji = si.mode === 'virtual' ? ' 👨‍💻' : ''
 
                     return (
-                      <div key={si.invite.id} className="p-4 sm:p-6">
+                      <div key={si.key} className="p-4 sm:p-6">
                         <div className="mb-3">
                           <p className="text-sm font-medium text-slate-900 dark:text-white">
                             {si.irName} → {si.prospectName}
@@ -446,7 +438,7 @@ export const PlanScheduler = () => {
                                 <input
                                   type="checkbox"
                                   checked={selectedUL2s.includes(ul2)}
-                                  onChange={() => handleToggleUL2(si.invite.id, ul2)}
+                                  onChange={() => handleToggleUL2(si.key, ul2)}
                                   className="w-5 h-5 sm:w-4 sm:h-4 rounded border-slate-300 shrink-0"
                                 />
                                 <span className="text-slate-700 dark:text-slate-300 text-sm">{ul2}</span>
