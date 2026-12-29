@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -21,12 +22,19 @@ func NewPlanRepository(db *pgxpool.Pool) *PlanRepository {
 
 func (r *PlanRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Plan, error) {
 	query := `
-		SELECT id, invite_id, ir_id, ul1, ul2, quoted_amount, expected_uvs, remarks, pipeline_status, created_at, updated_at
-		FROM plans
-		WHERE id = $1
+		SELECT p.id, p.invite_id, p.ir_id, p.ul1, p.ul2, p.quoted_amount, p.expected_uvs, p.remarks, p.pipeline_status, p.created_at, p.updated_at,
+		       f.id, f.meeting_date, f.meeting_time, f.mode
+		FROM plans p
+		LEFT JOIN fg_invites f ON f.plan_id = p.id
+		WHERE p.id = $1
 	`
 
 	plan := &models.Plan{}
+	var fgID *uuid.UUID
+	var fgDate *time.Time
+	var fgTime *time.Time
+	var fgMode *string
+
 	err := r.db.QueryRow(ctx, query, id).Scan(
 		&plan.ID,
 		&plan.InviteID,
@@ -39,6 +47,10 @@ func (r *PlanRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Pla
 		&plan.PipelineStatus,
 		&plan.CreatedAt,
 		&plan.UpdatedAt,
+		&fgID,
+		&fgDate,
+		&fgTime,
+		&fgMode,
 	)
 
 	if err != nil {
@@ -48,7 +60,29 @@ func (r *PlanRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Pla
 		return nil, err
 	}
 
+	plan.FGInvite = buildFGInviteBrief(fgID, fgDate, fgTime, fgMode)
+
 	return plan, nil
+}
+
+// buildFGInviteBrief formats the nullable fg_invites columns from a LEFT
+// JOIN into the embedded Plan.fg_invite field (object or null).
+func buildFGInviteBrief(id *uuid.UUID, date *time.Time, meetingTime *time.Time, mode *string) *models.FGInviteBrief {
+	if id == nil {
+		return nil
+	}
+
+	brief := &models.FGInviteBrief{
+		ID:          *id,
+		MeetingDate: date.Format("2006-01-02"),
+		Mode:        *mode,
+	}
+	if meetingTime != nil {
+		t := meetingTime.Format("15:04:05")
+		brief.MeetingTime = &t
+	}
+
+	return brief
 }
 
 func (r *PlanRepository) Update(ctx context.Context, id uuid.UUID, updates *models.UpdatePlanRequest) error {
@@ -149,9 +183,11 @@ func (r *PlanRepository) List(ctx context.Context, query *models.ListPlansQuery)
 	}
 
 	offset := (query.Page - 1) * query.Limit
-	sqlQuery := fmt.Sprintf(`SELECT p.id, p.invite_id, p.ir_id, p.ul1, p.ul2, p.quoted_amount, p.expected_uvs, p.remarks, p.pipeline_status, p.created_at, p.updated_at, u.name AS owner_name
+	sqlQuery := fmt.Sprintf(`SELECT p.id, p.invite_id, p.ir_id, p.ul1, p.ul2, p.quoted_amount, p.expected_uvs, p.remarks, p.pipeline_status, p.created_at, p.updated_at, u.name AS owner_name,
+		       f.id, f.meeting_date, f.meeting_time, f.mode
 		FROM plans p
 		LEFT JOIN users u ON u.ir_id = p.ir_id
+		LEFT JOIN fg_invites f ON f.plan_id = p.id
 		%s ORDER BY p.created_at DESC LIMIT $%d OFFSET $%d`, whereClause, argNum, argNum+1)
 	listArgs := append(args, query.Limit, offset)
 
@@ -164,6 +200,10 @@ func (r *PlanRepository) List(ctx context.Context, query *models.ListPlansQuery)
 	plans := []models.Plan{}
 	for rows.Next() {
 		plan := models.Plan{}
+		var fgID *uuid.UUID
+		var fgDate *time.Time
+		var fgTime *time.Time
+		var fgMode *string
 		err := rows.Scan(
 			&plan.ID,
 			&plan.InviteID,
@@ -177,10 +217,15 @@ func (r *PlanRepository) List(ctx context.Context, query *models.ListPlansQuery)
 			&plan.CreatedAt,
 			&plan.UpdatedAt,
 			&plan.OwnerName,
+			&fgID,
+			&fgDate,
+			&fgTime,
+			&fgMode,
 		)
 		if err != nil {
 			return nil, 0, err
 		}
+		plan.FGInvite = buildFGInviteBrief(fgID, fgDate, fgTime, fgMode)
 		plans = append(plans, plan)
 	}
 

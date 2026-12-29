@@ -78,6 +78,20 @@ export interface Plan {
   created_at?: string
   updated_at?: string
   owner_name?: string | null
+  fg_invite?: FGInvite | null
+}
+
+// Covers both the brief embedded on Plan (ir_id/owner_name/prospect_name
+// absent) and the GET /fg-invites list item (all fields present).
+export interface FGInvite {
+  id: string
+  plan_id: string
+  meeting_date: string
+  meeting_time?: string | null
+  mode: string
+  ir_id?: string
+  owner_name?: string | null
+  prospect_name?: string | null
 }
 
 export interface Tokens {

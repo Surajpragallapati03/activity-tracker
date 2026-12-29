@@ -10,7 +10,9 @@ import { DateFilter } from '../components/DateFilter'
 import { OwnerPicker } from '../components/OwnerPicker'
 import { EditPlanModal } from '../components/EditPlanModal'
 import { CreatePlanModal } from '../components/CreatePlanModal'
+import { FeelGoodModal } from '../components/FeelGoodModal'
 import { getDateRangeForPreset, type DatePreset } from '../utils/dates'
+import { formatTimeTo12Hour } from '../config/scheduler'
 
 interface ListResponse {
   data: Plan[]
@@ -50,9 +52,13 @@ export const Plans = () => {
   const [editingPlan, setEditingPlan] = useState<Plan | null>(null)
   const [viewingPlan, setViewingPlan] = useState<Plan | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<Plan | null>(null)
+  const [feelGoodPlan, setFeelGoodPlan] = useState<Plan | null>(null)
+  const [cancelFeelGoodPlan, setCancelFeelGoodPlan] = useState<Plan | null>(null)
   const [createError, setCreateError] = useState<string | null>(null)
   const [updateError, setUpdateError] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [feelGoodError, setFeelGoodError] = useState<string | null>(null)
+  const [cancelFeelGoodError, setCancelFeelGoodError] = useState<string | null>(null)
   const [datePreset, setDatePreset] = useState<DatePreset>('all')
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
@@ -164,6 +170,56 @@ export const Plans = () => {
     },
   })
 
+  const invalidateFeelGoodQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ['plans'] })
+    queryClient.invalidateQueries({ queryKey: ['invites-scheduler'] })
+    queryClient.invalidateQueries({ queryKey: ['fg-invites-scheduler'] })
+  }
+
+  const createFGMutation = useMutation({
+    mutationFn: async (data: { meeting_date: string; meeting_time: string | null; mode: string }) => {
+      const res = await api.post(`/plans/${feelGoodPlan!.id}/fg-invite`, data)
+      return res.data
+    },
+    onSuccess: () => {
+      invalidateFeelGoodQueries()
+      setFeelGoodPlan(null)
+      setFeelGoodError(null)
+    },
+    onError: (error) => {
+      setFeelGoodError(getErrorMessage(error))
+    },
+  })
+
+  const updateFGMutation = useMutation({
+    mutationFn: async (data: { meeting_date: string; meeting_time: string | null; mode: string }) => {
+      const res = await api.put(`/plans/${feelGoodPlan!.id}/fg-invite`, data)
+      return res.data
+    },
+    onSuccess: () => {
+      invalidateFeelGoodQueries()
+      setFeelGoodPlan(null)
+      setFeelGoodError(null)
+    },
+    onError: (error) => {
+      setFeelGoodError(getErrorMessage(error))
+    },
+  })
+
+  const cancelFGMutation = useMutation({
+    mutationFn: async (planId: string) => {
+      await api.delete(`/plans/${planId}/fg-invite`)
+    },
+    onSuccess: () => {
+      invalidateFeelGoodQueries()
+      setCancelFeelGoodPlan(null)
+      setCancelFeelGoodError(null)
+    },
+    onError: (error) => {
+      setCancelFeelGoodError(getErrorMessage(error))
+    },
+  })
+
   const downlines = useMemo(() => {
     if (!allUsers || !currentUser) return new Set()
     const result = new Set<string>()
@@ -201,6 +257,13 @@ export const Plans = () => {
     return owner.id === currentUser.id || downlines.has(owner.id)
   }
   const canDeletePlan = (plan: Plan) => {
+    if (!currentUser) return false
+    if (currentUser.role === 'admin') return true
+    const owner = allUsers?.find((u) => u.ir_id === plan.ir_id)
+    if (!owner) return false
+    return owner.id === currentUser.id || downlines.has(owner.id)
+  }
+  const canManageFeelGood = (plan: Plan) => {
     if (!currentUser) return false
     if (currentUser.role === 'admin') return true
     const owner = allUsers?.find((u) => u.ir_id === plan.ir_id)
@@ -366,31 +429,65 @@ export const Plans = () => {
                             </span>
                           </td>
                           <td data-label="Actions" className="px-6 py-4 text-right">
-                            <div className="flex justify-end gap-2">
-                              <button
-                                onClick={() => setViewingPlan(plan)}
-                                className="p-2 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded text-slate-600 dark:text-slate-400"
-                                title="View plan"
-                              >
-                                <Eye size={18} />
-                              </button>
-                              {canEditPlan(plan) && (
+                            <div className="flex flex-col items-end gap-2">
+                              <div className="flex justify-end gap-2">
                                 <button
-                                  onClick={() => setEditingPlan(plan)}
-                                  className="p-2 hover:bg-blue-50 rounded text-blue-600"
-                                  title="Edit plan"
+                                  onClick={() => setViewingPlan(plan)}
+                                  className="p-2 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 rounded text-slate-600 dark:text-slate-400"
+                                  title="View plan"
                                 >
-                                  <Edit2 size={18} />
+                                  <Eye size={18} />
                                 </button>
-                              )}
-                              {canDeletePlan(plan) && (
-                                <button
-                                  onClick={() => setDeleteConfirm(plan)}
-                                  className="p-2 hover:bg-red-50 rounded text-red-600"
-                                  title="Delete plan"
-                                >
-                                  <Trash2 size={18} />
-                                </button>
+                                {canEditPlan(plan) && (
+                                  <button
+                                    onClick={() => setEditingPlan(plan)}
+                                    className="p-2 hover:bg-blue-50 rounded text-blue-600"
+                                    title="Edit plan"
+                                  >
+                                    <Edit2 size={18} />
+                                  </button>
+                                )}
+                                {canDeletePlan(plan) && (
+                                  <button
+                                    onClick={() => setDeleteConfirm(plan)}
+                                    className="p-2 hover:bg-red-50 rounded text-red-600"
+                                    title="Delete plan"
+                                  >
+                                    <Trash2 size={18} />
+                                  </button>
+                                )}
+                              </div>
+                              {canManageFeelGood(plan) && (
+                                <div className="flex flex-col items-end gap-1">
+                                  {!plan.fg_invite ? (
+                                    <button
+                                      onClick={() => setFeelGoodPlan(plan)}
+                                      className="text-xs font-medium text-blue-600 hover:underline whitespace-nowrap"
+                                    >
+                                      + Create FeelGood
+                                    </button>
+                                  ) : (
+                                    <>
+                                      <div className="flex gap-3">
+                                        <button
+                                          onClick={() => setFeelGoodPlan(plan)}
+                                          className="text-xs font-medium text-blue-600 hover:underline whitespace-nowrap"
+                                        >
+                                          Edit FeelGood
+                                        </button>
+                                        <button
+                                          onClick={() => setCancelFeelGoodPlan(plan)}
+                                          className="text-xs font-medium text-red-600 hover:underline whitespace-nowrap"
+                                        >
+                                          Cancel FeelGood
+                                        </button>
+                                      </div>
+                                      <span className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                        {plan.fg_invite.meeting_date} · {formatTimeTo12Hour(plan.fg_invite.meeting_time)} · {plan.fg_invite.mode}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
                               )}
                             </div>
                           </td>
@@ -482,6 +579,43 @@ export const Plans = () => {
           onConfirm={() => deleteMutation.mutate(deleteConfirm.id)}
           isLoading={deleteMutation.isPending}
           error={deleteError}
+        />
+      )}
+
+      {feelGoodPlan && (
+        <FeelGoodModal
+          plan={feelGoodPlan}
+          prospectName={
+            allInfos?.find((i) => i.id === allInvites?.find((inv) => inv.id === feelGoodPlan.invite_id)?.info_id)
+              ?.prospect_name || 'NA'
+          }
+          existingFGInvite={feelGoodPlan.fg_invite ?? null}
+          onClose={() => {
+            setFeelGoodPlan(null)
+            setFeelGoodError(null)
+          }}
+          onSubmit={(data) =>
+            feelGoodPlan.fg_invite ? updateFGMutation.mutate(data) : createFGMutation.mutate(data)
+          }
+          isLoading={createFGMutation.isPending || updateFGMutation.isPending}
+          error={feelGoodError}
+        />
+      )}
+
+      {cancelFeelGoodPlan && (
+        <CancelFeelGoodConfirmModal
+          prospectName={
+            allInfos?.find(
+              (i) => i.id === allInvites?.find((inv) => inv.id === cancelFeelGoodPlan.invite_id)?.info_id
+            )?.prospect_name || 'NA'
+          }
+          onCancel={() => {
+            setCancelFeelGoodPlan(null)
+            setCancelFeelGoodError(null)
+          }}
+          onConfirm={() => cancelFGMutation.mutate(cancelFeelGoodPlan.id)}
+          isLoading={cancelFGMutation.isPending}
+          error={cancelFeelGoodError}
         />
       )}
     </DashboardLayout>
@@ -585,6 +719,47 @@ const DeleteConfirmModal = ({ info, onCancel, onConfirm, isLoading, error }: Del
           </button>
           <button onClick={onConfirm} disabled={isLoading} className="btn-danger">
             {isLoading ? 'Deleting...' : 'Delete'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+interface CancelFeelGoodConfirmModalProps {
+  prospectName: string
+  onCancel: () => void
+  onConfirm: () => void
+  isLoading: boolean
+  error: string | null
+}
+
+const CancelFeelGoodConfirmModal = ({
+  prospectName,
+  onCancel,
+  onConfirm,
+  isLoading,
+  error,
+}: CancelFeelGoodConfirmModalProps) => {
+  return (
+    <div className="modal-overlay">
+      <div className="modal-sheet bg-white dark:bg-slate-900 rounded-lg max-w-md w-full">
+        <div className="card-header">
+          <h3 className="text-lg font-semibold text-red-600">Cancel FeelGood</h3>
+        </div>
+        <div className="card-content space-y-4">
+          {error && <div className="text-red-600 text-sm">{error}</div>}
+          <p className="text-slate-600 dark:text-slate-400">
+            Cancel <strong>{prospectName}'s FeelGood</strong>? This removes the FG meeting from Plan Scheduler and
+            Telegram. The original Plan and Invite remain unchanged.
+          </p>
+        </div>
+        <div className="card-footer flex gap-3 justify-end">
+          <button onClick={onCancel} className="btn-secondary">
+            Keep FeelGood
+          </button>
+          <button onClick={onConfirm} disabled={isLoading} className="btn-danger">
+            {isLoading ? 'Cancelling...' : 'Cancel FeelGood'}
           </button>
         </div>
       </div>
