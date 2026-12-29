@@ -190,6 +190,10 @@ func (h *FGInviteHandler) ListFGInvites(c *gin.Context) {
 
 	resp, err := h.service.ListFGInvites(c.Request.Context(), &query)
 	if err != nil {
+		if strings.Contains(err.Error(), "invalid") {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

@@ -12,12 +12,14 @@ import (
 )
 
 type FGInviteService struct {
-	repo     *repository.FGInviteRepository
-	planRepo *repository.PlanRepository
+	repo      *repository.FGInviteRepository
+	planRepo  *repository.PlanRepository
+	inviteRepo *repository.InviteRepository
+	infoRepo  *repository.InfoRepository
 }
 
-func NewFGInviteService(repo *repository.FGInviteRepository, planRepo *repository.PlanRepository) *FGInviteService {
-	return &FGInviteService{repo: repo, planRepo: planRepo}
+func NewFGInviteService(repo *repository.FGInviteRepository, planRepo *repository.PlanRepository, inviteRepo *repository.InviteRepository, infoRepo *repository.InfoRepository) *FGInviteService {
+	return &FGInviteService{repo: repo, planRepo: planRepo, inviteRepo: inviteRepo, infoRepo: infoRepo}
 }
 
 // GetPlanForAuth lets the handler fetch-then-authorize without reaching into
@@ -60,7 +62,44 @@ func validateFGInviteRequest(req *models.FGInviteRequest) (time.Time, *time.Time
 	return meetingDate, meetingTimePtr, nil
 }
 
+// validateOwnershipConsistency ensures Plan.ir_id == Invite.ir_id == Info.ir_id
+func (s *FGInviteService) validateOwnershipConsistency(ctx context.Context, plan *models.Plan) error {
+	invite, err := s.inviteRepo.GetByID(ctx, plan.InviteID)
+	if err != nil {
+		return err
+	}
+	if invite == nil {
+		return fmt.Errorf("invalid plan: linked invite not found")
+	}
+
+	info, err := s.infoRepo.GetByID(ctx, invite.InfoID)
+	if err != nil {
+		return err
+	}
+	if info == nil {
+		return fmt.Errorf("invalid plan: linked info not found")
+	}
+
+	if plan.IRID != invite.IRID || invite.IRID != info.IRID {
+		return fmt.Errorf("invalid: ownership mismatch between plan, invite, and info")
+	}
+
+	return nil
+}
+
 func (s *FGInviteService) CreateFGInvite(ctx context.Context, planID uuid.UUID, req *models.FGInviteRequest) (*models.FGInviteBrief, error) {
+	plan, err := s.planRepo.GetByID(ctx, planID)
+	if err != nil {
+		return nil, err
+	}
+	if plan == nil {
+		return nil, fmt.Errorf("plan not found")
+	}
+
+	if err := s.validateOwnershipConsistency(ctx, plan); err != nil {
+		return nil, err
+	}
+
 	meetingDate, meetingTimePtr, err := validateFGInviteRequest(req)
 	if err != nil {
 		return nil, err

@@ -137,6 +137,9 @@ func (r *FGInviteRepository) List(ctx context.Context, query *models.ListFGInvit
 		argNum++
 	}
 
+	// Enforce ownership consistency: plan.ir_id == invite.ir_id == info.ir_id
+	whereClause += " AND p.ir_id = i.ir_id AND i.ir_id = info.ir_id"
+
 	fromClause := `FROM fg_invites f
 		JOIN plans p ON p.id = f.plan_id
 		JOIN invites i ON i.id = p.invite_id
